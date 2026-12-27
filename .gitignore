@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+base-before.txt
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+snapshots/
+weights/
+caches/
+mlruns/
+mlartifacts/
+qdrant_storage/
+*.log

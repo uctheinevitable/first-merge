@@ -1,0 +1,15 @@
+# FastAPI handles HTTP requests and Uvicorn serves the local app.
+fastapi==0.163.2
+# Keep the existing Starlette web toolkit in Anaconda base.
+starlette==1.3.1
+# FastAPI uses the OpenTelemetry API for instrumentation.
+opentelemetry-api==1.46.2
+uvicorn==0.40.0
+# Jinja renders HTML templates.
+Jinja2==3.1.6
+# Psycopg connects to PostgreSQL with bundled client libraries.
+psycopg[binary]==3.3.2
+# Load local credentials from .env.
+python-dotenv==1.2.1
+# Run automated tests.
+pytest==9.0.3

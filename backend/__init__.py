@@ -1,0 +1,1 @@
+"""FirstMerge web application."""
