@@ -1,0 +1,10 @@
+<ol class="trail">
+<li><strong>Issue #{{ item.number }}</strong><p>{{ item.summary }}</p></li>
+<li><strong>Likely change</strong><p>{{ item.reason }}</p>
+<a href="#source-{{ item.number }}"><code>src/streamkit/{{ item.module }}.py · L14–16</code></a>
+<pre id="source-{{ item.number }}"><code>{% for line in item.code %}<span {% if loop.last %}class="highlight"{% endif %}>{{ 13 + loop.index }}  {{ line }}</span>{% endfor %}</code></pre></li>
+<li><strong>Focused test</strong><p>Check the public result of <code>{{ item.symbol }}</code> before editing the function.</p>
+<a href="#test-{{ item.number }}"><code>tests/test_{{ item.module }}.py · L8–9</code></a>
+<pre id="test-{{ item.number }}"><code><span>8  def test_{{ item.symbol }}():</span><span class="highlight">9      assert {{ item.test }}</span></code></pre>
+<small>Sample command</small><pre><code>python -m pytest tests/test_{{ item.module }}.py</code></pre></li>
+</ol>

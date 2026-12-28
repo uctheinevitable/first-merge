@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Evaluation{% endblock %}
+{% block context %}{% endblock %}
+{% block body %}<div class="stack">
+<section class="card stack">
+  <h2>Retrieval methods</h2>
+  <p>Evaluation is not available yet. Once enabled, select a validation dataset here and run the comparison to see how often each method finds the right files and how long it takes.</p>
+  {% set metrics = ['Acc@5', 'Recall@5', 'MRR', 'Latency'] %}
+  <table class="metrics">
+    <caption>— means no measurement yet.</caption>
+    <thead><tr><th scope="col">Method</th>{% for metric in metrics %}<th scope="col">{{ metric }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for model in ['BM25','Dense','Hybrid','Reranked'] %}
+    <tr><th scope="row">{{ model }}</th>{% for metric in metrics %}<td data-label="{{ metric }}">—</td>{% endfor %}</tr>
+    {% endfor %}</tbody>
+  </table>
+</section>
+<div class="split">
+  <section class="card stack"><h2>Results by clue type</h2><p>Run a comparison when available to see results for paths, symbols, tracebacks and plain language.</p></section>
+  <section class="card stack"><h2>Failure analysis</h2><p>After a run, review issues where the expected files were missed.</p></section>
+</div>
+<section class="card stack"><h2>Average per brief</h2><p>Latency and token usage are unavailable.</p><small>Cost estimate at list price · No calls recorded</small></section>
+</div>{% endblock %}

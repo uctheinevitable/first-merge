@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":true}]}' >
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  {% set name = self.title() ~ ' · FirstMerge' %}
+  {% set description = 'Explore an issue, follow the code to its tests and plan your contribution.' %}
+  <title>{{ name }}</title>
+  <meta name="description" content="{{ description }}">
+  <meta name="theme-color" content="#111419">
+  <meta property="og:title" content="{{ name }}">
+  <meta property="og:type" content="website">
+  <meta property="og:description" content="{{ description }}">
+  <meta property="og:image" content="/static/preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ name }}">
+  <meta name="twitter:description" content="{{ description }}">
+  <meta name="twitter:image" content="/static/preview.png">
+  <link rel="icon" href="{{ asset_url('mark.svg') }}">
+  <script src="/static/js/app.js"></script>
+  <link rel="stylesheet" href="{{ asset_url('css/app.css') }}">
+  <script defer src="/static/vendor/htmx-2.0.4.min.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap bar">
+  <a class="brand" href="/"><img width="32" height="32" alt="" src="{{ asset_url('mark.svg') }}">FirstMerge</a>
+  <nav aria-label="Main">
+  {% for url,label in [('/','Issues'),('/repositories','Repositories'),('/contributions','My contributions'),('/evaluation','Evaluation')] %}
+    <a href="{{ url }}" {% if request.url.path == url or (url == '/' and item is defined) %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+  </nav>
+  <label class="switch"><input id="theme" type="checkbox" role="switch">Light theme</label>
+</div></header>
+<main class="wrap" id="main">
+  <div class="heading"><div>
+    <div class="eyebrow">{% if request.url.path != '/health' %}<span class="badge">Sample data</span> {% endif %}{% block context %}brook / streamkit{% endblock %}</div>
+    <h1>{% block title %}FirstMerge{% endblock %}</h1>
+  </div>{% block action %}{% endblock %}</div>
+  {% block body %}{% endblock %}
+</main>
+<footer class="wrap"><span>FirstMerge · Local workspace</span><a href="/styleguide">Style guide</a><a href="/health">System health</a></footer>
+</body></html>

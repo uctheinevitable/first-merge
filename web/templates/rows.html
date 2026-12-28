@@ -1,0 +1,16 @@
+<div class="between"><h2>{{ rows|length }} open issue{{ '' if rows|length == 1 else 's' }}</h2>{% if filtering %}<a href="/">Reset</a>{% endif %}</div>
+<div class="loadable">
+<div class="skeleton" aria-hidden="true">{% for i in rows or [1] %}<div class="ghost"></div>{% endfor %}</div>
+<div class="card list actual">
+{% for issue in rows %}
+<article class="issue-row">
+  <div class="stack issue-copy">
+    <h3><a href="/issues/{{ issue.number }}">{{ issue.title }}</a></h3>
+    <div class="meta"><code>#{{ issue.number }}</code><span class="badge">{{ issue.label }}</span><span>{{ issue.days }} day{{ '' if issue.days == 1 else 's' }} ago</span></div>
+    {% if issue.assigned or issue.linked %}<p class="warning">Someone is already working on this{% if issue.linked %} · Open PR linked{% endif %}</p>
+    {% else %}<p>Unassigned · No linked open PR</p>{% endif %}
+  </div>
+  <a class="button" href="/issues/{{ issue.number }}" aria-label="Open brief for issue {{ issue.number }}">Open brief</a>
+</article>
+{% else %}<article><h3>No matching issues</h3><p>No open issues match these criteria. Try a shorter search or turn off a filter.</p></article>{% endfor %}
+</div></div>

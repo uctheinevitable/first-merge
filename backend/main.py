@@ -1,14 +1,14 @@
-from pathlib import Path
-
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.staticfiles import StaticFiles
 
+from backend.api.pages import WEB, router, templates
 from database.connection import server_version
 
 app = FastAPI(title="FirstMerge")
-templates = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "web/templates")
+app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
+app.include_router(router)
 
 
 @app.get("/health", response_class=HTMLResponse)

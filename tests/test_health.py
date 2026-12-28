@@ -13,7 +13,10 @@ def test_health(monkeypatch: pytest.MonkeyPatch, available: bool) -> None:
         return "PostgreSQL"
 
     monkeypatch.setattr(main, "server_version", probe)
-    response = main.health(Request({"type": "http", "method": "GET", "path": "/health"}))
+    response = main.health(Request({
+        "type": "http", "method": "GET", "path": "/health",
+        "headers": [], "query_string": b"",
+    }))
     assert response.status_code == (200 if available else 503)
     expected = b"PostgreSQL connected" if available else b"PostgreSQL unavailable"
     assert expected in response.body

@@ -1,0 +1,14 @@
+{% if invalid %}
+<p role="alert" class="warning">Enter https://github.com/brook/streamkit. Only this sample repository is available.</p>
+<button class="primary">Add repository</button><small class="pending">Checking URL…</small>
+{% elif failed %}
+<p class="warning" role="alert">Sample run stopped. Retry to restart the preview.</p>
+<button type="button" hx-get="/preview/{{ kind }}?number={{ item.number }}&amp;url=https://github.com/brook/streamkit" hx-params="none" hx-target="#job" hx-disabled-elt="this">Retry</button><small class="pending">Retrying…</small>
+{% elif stage < stages|length %}
+<div class="stack tight" hx-get="/preview/{{ kind }}?number={{ item.number }}&amp;stage={{ stage + 1 }}&amp;fail={{ 'true' if fail else 'false' }}" hx-trigger="load delay:700ms" hx-target="#job" hx-params="none">
+<span>Sample data · {{ 'Indexing' if kind == 'index' else 'Analysing' }} · {{ stages[stage] }}</span><progress aria-label="{{ stages[stage] }}" value="{{ stage + 1 }}" max="{{ stages|length }}"></progress></div>
+{% elif kind == 'index' %}
+{% set restored = true %}{% include 'index_summary.html' %}
+<p>Indexing complete. <a href="/">View issues</a></p>
+<button class="primary">Add repository</button><small class="pending">Checking URL…</small>
+{% else %}<a class="button primary" href="#trail">View patch trail ↓</a>{% endif %}

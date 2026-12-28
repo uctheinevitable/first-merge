@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Issue board{% endblock %}
+{% block action %}<a class="primary button" href="/repositories">Add repository</a>{% endblock %}
+{% block body %}
+{% if removed %}<div class="card"><h2>No repository indexed</h2><p>The sample index was removed from this session. Add the repository to see issues.</p><a href="/repositories">Restore the sample index</a></div>
+{% else %}
+{% set params = request.query_params %}
+<form id="filters" class="board" action="/" hx-get="/" hx-target="#results" hx-trigger="submit, change from:select, change from:input[type=checkbox][name]" hx-push-url="true" hx-sync="this:replace" hx-disabled-elt="find button">
+  <aside class="card stack">
+    <div class="between"><h2>Filters</h2></div>
+    <p>Narrow the list of open issues.</p>
+    {% for key,label in [('beginner','Good first issue'),('free','Unassigned'),('clear','No linked open PR'),('recent','Active in last 7 days')] %}
+    <label class="switch"><input role="switch" type="checkbox" name="{{ key }}" value="true" {% if params.get(key) in ['true','on','1'] %}checked{% endif %}>{{ label }}</label>
+    {% endfor %}
+  </aside>
+  <section class="stack" aria-label="Open issues">
+    <div class="tools">
+      <label class="stack tight">Search issues
+        <input type="search" placeholder="Title, label or number" name="q" value="{{ params.get('q','') }}">
+      </label>
+      <label class="stack tight">Sort by
+        <select name="sort"><option value="active">Recently active</option><option value="title" {% if params.get('sort') == 'title' %}selected{% endif %}>Title A–Z</option></select>
+      </label>
+      <button type="submit"><span class="idle">Search</span><span class="busy">Searching…</span></button>
+    </div>
+    <div id="results" aria-live="polite">{% include 'rows.html' %}</div>
+  </section>
+</form>
+{% endif %}{% endblock %}

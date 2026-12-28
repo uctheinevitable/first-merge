@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}{{ item.title }}{% endblock %}
+{% block context %}<a href="/">Issues</a> / #{{ item.number }}{% endblock %}
+{% block action %}<div id="job" role="status"><button class="primary" hx-get="/preview/analyse?number={{ item.number }}" hx-disabled-elt="this" hx-target="#job">Analyse issue</button><small class="pending">Starting…</small></div>{% endblock %}
+{% block body %}
+<div class="split"><div class="stack">
+<section class="card stack">
+<h2>Before you contribute</h2>
+<p>Sample AI policy · Disclose AI assistance and explain every change.</p>
+{% if item.assigned or item.linked %}<p class="warning">Someone is already working on this.</p>{% endif %}
+<p>{{ item.summary }}</p>
+{% if item.linked %}<p class="warning">Low confidence · A linked change may already address this issue.</p>{% endif %}
+</section>
+<section id="trail" class="card stack">
+<div class="between"><h2>Patch trail</h2><button hx-get="/issues/{{ item.number }}" hx-target="#brief-body" hx-disabled-elt="this" hx-indicator="#trail">Refresh preview</button><small class="pending">Refreshing…</small></div>
+<div class="loadable">
+<div class="skeleton" aria-hidden="true"><div class="ghost"></div><div class="ghost"></div><div class="ghost"></div></div>
+<div id="brief-body" class="actual">{% include 'trail.html' %}</div></div>
+</section>
+<section class="card stack"><h2>Similar closed issue</h2>
+<p>#{{ item.number - 60 }} · {{ item.related }}</p><p>Merged PR #{{ item.number - 54 }} · Added a regression test and updated the parser.</p>
+</section>
+<section class="card stack"><h2>Draft comment</h2><p>Select the text to copy it to GitHub yourself.</p>
+<label class="stack tight">Comment<textarea readonly aria-label="Draft comment" rows="4">May I work on #{{ item.number }}? I’d start with a regression test for {{ item.symbol }} and share the result before changing the implementation.</textarea></label></section>
+</div>
+<aside class="stack">
+<section class="card stack"><h2>Ask about this issue</h2>
+<form class="stack" action="/issues/{{ item.number }}" hx-get="/issues/{{ item.number }}" hx-target="#answer" hx-disabled-elt="find button">
+<label class="stack tight">Question<input required name="question" maxlength="160" placeholder="Which test should I run?"></label><button>Show sample answer</button><small class="pending">Loading answer…</small></form>
+<div id="answer" aria-live="polite">{% include 'answer.html' %}</div></section>
+<section class="card stack"><h2>PR checklist</h2><code>CONTRIBUTING.md · L8–12</code>
+{% for step in ['Check with the maintainer','Reproduce the issue','Run the focused test','Disclose AI assistance'] %}
+<label><input type="checkbox"> {{ step }}</label>{% endfor %}
+<a href="/contributions#issue-{{ item.number }}">Track contribution →</a></section>
+<section class="card stack"><h2>Model usage</h2><p>No model call. Tokens, time and estimated cost are unavailable.</p></section>
+</aside></div>{% endblock %}

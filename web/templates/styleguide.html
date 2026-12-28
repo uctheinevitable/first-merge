@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Style guide{% endblock %}
+{% block context %}Interface reference{% endblock %}
+{% block body %}<div class="stack">
+<section class="card stack"><h2>Palette</h2><div class="palette">
+{% for token in ['bg','surface','raised','line','muted','text','accent','shadow'] %}
+<div><div class="swatch" style="background:var(--{{ token }})"></div><code>--{{ token }}</code></div>{% endfor %}</div></section>
+<div class="split"><section class="card stack"><h2>IBM Plex Sans</h2>
+<blockquote>“Keep the test close to the change.”</blockquote>
+<pre><code>JetBrains Mono · 0 O 0123456789<span class="highlight">10  return fields</span></code></pre>
+<p class="warning">Someone is already working on this.</p></section>
+<section class="card stack"><h2>Interaction previews</h2><label class="switch"><input role="switch" type="checkbox">Filter example</label>
+<div id="job" role="status"><button class="primary" hx-get="/preview/analyse?fail=true" hx-disabled-elt="this" hx-target="#job">Try failure and retry</button><small class="pending">Starting…</small></div>
+<a href="/issues/248">Inspect a brief →</a></section></div>
+</div>{% endblock %}

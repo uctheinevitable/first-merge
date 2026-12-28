@@ -1,0 +1,19 @@
+<section class="card stack contribution" id="issue-{{ issue.number }}">
+  <h2><a href="/issues/{{ issue.number }}">#{{ issue.number }} · {{ issue.title }}</a></h2>
+  <div class="between">
+    <strong>Stage {{ current + 1 }} of {{ states|length }} · {{ states[current] }}</strong>
+    <small class="pending" role="status">Saving stage…</small>
+  </div>
+  <form method="post">
+    <fieldset class="steps" aria-label="Stage for issue {{ issue.number }}">
+    {% for state in states %}
+      {% set path = '/contributions/' ~ issue.number ~ '/' ~ loop.index0 %}
+      <button id="stage-{{ issue.number }}-{{ loop.index0 }}" formaction="{{ path }}"
+              hx-post="{{ path }}" hx-target="closest section" hx-swap="outerHTML"
+              hx-disabled-elt="closest fieldset" {% if loop.index0 == current %}aria-current="step"{% endif %}>
+        {% if loop.index0 < current %}✓ {% endif %}{{ state }}
+      </button>
+    {% endfor %}
+    </fieldset>
+  </form>
+</section>

@@ -1,0 +1,14 @@
+<section id="index-summary" class="card stack" {% if restored|default(false) %}hx-swap-oob="outerHTML"{% endif %}>
+  <h2>Local index</h2>
+  {% if removed %}
+  <p>No repositories left in this session. Use Add repository to restore the sample issues.</p>
+  {% else %}
+  <a href="/">brook / streamkit</a><p>Python · Sample snapshot <code>7cb92ae</code></p>
+  <div class="separated">
+    <button class="danger" hx-post="/repositories/remove" hx-target="#index-summary"
+            hx-swap="outerHTML" hx-disabled-elt="this"
+            hx-confirm="Delete the index for brook/streamkit from this session?">Delete index</button>
+    <small class="pending" role="status">Removing index…</small>
+  </div>
+  {% endif %}
+</section>

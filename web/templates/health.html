@@ -1,20 +1,12 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>System health · FirstMerge</title>
-</head>
-<body>
-  <main>
-    <h1>FirstMerge</h1>
-    <h2>System health</h2>
+{% extends "base.html" %}
+{% block title %}System health{% endblock %}
+{% block context %}Local service{% endblock %}
+{% block body %}
+  <section class="card">
     {% if connected %}
     <p>PostgreSQL connected</p>
     {% else %}
     <p>PostgreSQL unavailable. Check the local service and your .env settings.</p>
     {% endif %}
-  </main>
-</body>
-</html>
+  </section>
+{% endblock %}

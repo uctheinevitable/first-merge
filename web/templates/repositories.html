@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}Repositories{% endblock %}
+{% block context %}{% endblock %}
+{% block body %}<div class="split">
+<section class="card stack"><h2>Add repository</h2>
+<p>Try the fictional URL below. This preview simulates indexing without fetching files.</p>
+<form class="stack" novalidate hx-get="/preview/index" hx-target="#job" hx-disabled-elt="find button" hx-disinherit="hx-disabled-elt">
+<label class="stack tight">Public GitHub URL<input aria-describedby="job" type="url" required name="url" value="https://github.com/brook/streamkit"></label>
+<div id="job" role="status"><button class="primary">Add repository</button><small class="pending">Checking URL…</small></div>
+</form></section>
+{% include 'index_summary.html' %}</div>{% endblock %}
