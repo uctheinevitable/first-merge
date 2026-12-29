@@ -94,7 +94,14 @@ class GitHubClient:
 
     def open_issues(self, full_name: str) -> Iterator[Record]:
         """Check visibility before reading issues, including when using a token."""
-        self.repository(full_name)
+        _, issues = self.repository_issues(full_name)
+        yield from issues
+
+    def repository_issues(self, full_name: str) -> tuple[Record, Iterator[Record]]:
+        """Return verified metadata and a lazy stream of open issues."""
+        return self.repository(full_name), self._issue_pages(full_name)
+
+    def _issue_pages(self, full_name: str) -> Iterator[Record]:
         page = 1
         while True:
             # Use the next relation only as a signal. Never follow an external URL.
