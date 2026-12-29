@@ -11,5 +11,7 @@ Jinja2==3.1.6
 psycopg[binary]==3.3.2
 # Load local credentials from .env.
 python-dotenv==1.2.1
+# BM25 ranks local code and documentation by keyword relevance.
+bm25s==0.3.18
 # Run automated tests.
 pytest==9.0.3
