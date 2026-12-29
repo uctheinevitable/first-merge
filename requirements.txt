@@ -13,5 +13,7 @@ psycopg[binary]==3.3.2
 python-dotenv==1.2.1
 # BM25 ranks local code and documentation by keyword relevance.
 bm25s==0.3.18
+# Read benchmark Parquet files locally without loading entire splits into memory.
+duckdb==1.4.4
 # Run automated tests.
 pytest==9.0.3

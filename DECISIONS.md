@@ -93,3 +93,10 @@ TOAST bytes for the five repository/index tables. This estimate excludes WAL,
 sequences and temporary overhead. Check workspace free space separately.
 Compare SQL counts after each pass, then verify stored text and hashes against
 the cited lines. Keep machine-specific JSON reports in ignored caches/benchmarks.
+
+## Step 5.1 — Benchmark inputs
+
+Pin each public Parquet split by Hugging Face commit, byte count and SHA-256.
+Use DuckDB in memory to inspect local files without a dataset loader or extra
+database service. PostgreSQL remains the store for evaluation results.
+Preview identifiers only. A dataset revision change requires reviewing the pins.
