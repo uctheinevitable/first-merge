@@ -79,3 +79,17 @@ and chunker version. Replace changed chunks and remove obsolete or unparseable
 paths only within that snapshot. Report skipped sources separately.
 Archive and database failures roll back the whole transaction. Local parse
 caches remain reusable. Indexing leaves the issue sync timestamp untouched.
+
+## Step 3.7 — Single-repository benchmark
+
+Use one pinned archive, a new chunk cache and a rollback-only schema in
+firstmerge_test. Time index_snapshot twice with a monotonic clock. The repeat
+reuses both cache and database rows. Neither run includes network, migrations,
+durable commit or verification. A fresh cache can still reuse identical files
+within that run. OS caches are uncontrolled.
+
+Report ZIP and cache file lengths plus allocated PostgreSQL table, index and
+TOAST bytes for the five repository/index tables. This estimate excludes WAL,
+sequences and temporary overhead. Check workspace free space separately.
+Compare SQL counts after each pass, then verify stored text and hashes against
+the cited lines. Keep machine-specific JSON reports in ignored caches/benchmarks.
