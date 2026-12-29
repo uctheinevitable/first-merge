@@ -2,6 +2,14 @@
 .env.*
 !.env.example
 base-before.txt
+/AGENTS.md
+/HOW_TO_USE.md
+/.vscode/
+**/.ipynb_checkpoints/
+/ml/notebooks/*.html
+[Pp][Rr][Oo][Gg][Rr][Ee][Ss][Ss].[Mm][Dd]
+[Ss][Tt][Ee][Pp][Ss].[Mm][Dd]
+[Ss][Tt][Ee][Pp][0-9]*.[Mm][Dd]
 __pycache__/
 *.py[cod]
 .pytest_cache/
