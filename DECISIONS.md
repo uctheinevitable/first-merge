@@ -58,3 +58,15 @@ Keep nonblank introductory text with a null heading and retain heading markup
 in the content. Scan common Markdown and reStructuredText syntax without
 rendering directives or following includes. This keeps sections disjoint but
 does not reproduce every renderer's interpretation of complex markup.
+
+## Step 3.5 — Parse reuse and stable IDs
+
+Cache parsed text and boundaries by raw file SHA-256 and format-specific
+chunker version. Bump that version when parsing or serialization changes.
+Reattach the current path and commit on every lookup. Store checksummed JSON
+under caches/chunks and replace entries only after a complete write.
+
+Use UUIDv5 with namespace uuid5(NAMESPACE_URL, "urn:firstmerge:chunk:v1").
+The name is a compact ASCII-escaped JSON array of numeric GitHub repository ID,
+path, symbol or nullable heading, inclusive start and end lines, and SHA-256 of
+UTF-8 chunk text. Excluding the commit keeps unchanged citations stable.
