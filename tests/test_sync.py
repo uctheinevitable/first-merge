@@ -9,19 +9,7 @@ import pytest
 
 from backend.ingest.github import GitHubClient, RateLimited, Record
 from backend.ingest.sync import SyncResult, sync_issues
-from database.connection import connect
-from database.migrate import migrate
 from database.queries import board, repositories
-
-
-@pytest.fixture
-def db() -> Iterator[psycopg.Connection]:
-    with connect(testing=True) as conn, conn.transaction(force_rollback=True):
-        assert conn.info.dbname == "firstmerge_test"
-        conn.execute("CREATE SCHEMA sync_test")
-        conn.execute("SET LOCAL search_path TO sync_test")
-        migrate(conn)
-        yield conn
 
 
 REPO = {"id": 42, "full_name": "demo/project"}

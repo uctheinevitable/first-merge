@@ -1,6 +1,7 @@
 """Exercise FastAPI over ASGI without adding a test client dependency."""
 
 import asyncio
+from contextlib import nullcontext
 from pathlib import Path
 import re
 from unittest.mock import MagicMock, Mock
@@ -12,9 +13,10 @@ import psycopg
 from backend.main import app
 from backend.api import repositories
 from backend.ingest import jobs
-from backend.ingest.github import GitHubError
+from backend.ingest.github import GitHubClient, GitHubError, RateLimited
 from backend.ingest.sync import SyncResult
 from database.queries import board
+from database.queries import repositories as repository_queries
 
 STATIC = Path(__file__).resolve().parents[1] / "web/static"
 
@@ -42,7 +44,7 @@ def fetch(url: str, target: str = "", method: str = "GET", status: int = 200,
     return b"".join(m.get("body", b"") for m in messages).decode()
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def board_rows(monkeypatch: pytest.MonkeyPatch) -> Mock:
     # Sample data. UI tests never open the development database.
     query = Mock(return_value=[
@@ -69,7 +71,7 @@ def local_index(monkeypatch: pytest.MonkeyPatch) -> Mock:
     "/", "/repositories", "/issues/248", "/issues/243", "/issues/237",
     "/issues/221", "/contributions", "/evaluation", "/styleguide",
 ])
-def test_page(url: str, local_index: Mock) -> None:
+def test_page(url: str, local_index: Mock, board_rows: Mock) -> None:
     html = fetch(url)
     if url == "/":
         assert "Sample data" not in html and "All repositories" in html
@@ -131,7 +133,7 @@ def test_local_assets() -> None:
     assert png[16:24] == (1200).to_bytes(4) + (630).to_bytes(4)
 
 
-def test_board_controls() -> None:
+def test_board_controls(board_rows: Mock) -> None:
     page = fetch("/")
     for asset in ("css/app.css", "mark.svg"):
         version = (STATIC / asset).stat().st_mtime_ns
@@ -143,6 +145,85 @@ def test_board_controls() -> None:
     assert ">Reset<" not in fetch("/?sort=title", "results")
     assert ">Reset<" in fetch("/?q=csv", "results")
     assert ">Reset<" in fetch("/?free=true", "results")
+
+
+@pytest.fixture
+def github_requests(db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> Mock:
+    # Route the background worker, summary and board through the same test transaction.
+    for module in (jobs, repository_queries, board):
+        monkeypatch.setattr(module, "connect", lambda: nullcontext(db))
+    monkeypatch.setattr(repositories, "imports", jobs.Imports())
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    get = Mock()
+    monkeypatch.setattr(GitHubClient, "_get", get)
+    return get
+
+
+def import_project() -> str:
+    html = fetch("/repositories", "job", "POST", body=b"url=https://github.com/demo/project")
+    poll = re.search(r'hx-get="(/repositories/jobs/[a-f0-9]+)"', html)
+    assert poll
+    return fetch(poll[1], "job")
+
+
+def sample_download(db: psycopg.Connection, title: str = "Sample data") -> list[tuple[object, str]]:
+    # Sample data. Use the database clock so the seven-day filter stays deterministic.
+    updated = db.execute("SELECT now()").fetchone()[0].isoformat()
+    issue = {
+        "id": 101, "number": 7, "title": title, "state": "open", "body": None,
+        "labels": [{"name": "good first issue"}], "assignees": [],
+        "created_at": updated, "updated_at": updated,
+    }
+    return [
+        ({"id": 42, "full_name": "demo/project", "visibility": "public"}, ""),
+        ([{"pull_request": {}}], '<next>; rel="next"'),
+        ([issue], ""),
+        ({"items": [issue], "incomplete_results": False}, ""),
+    ]
+
+
+def test_workflow_cache_hit(db: psycopg.Connection, github_requests: Mock) -> None:
+    github_requests.side_effect = sample_download(db)
+    assert "Imported from GitHub" in import_project()
+    assert github_requests.call_count == 4
+    before = db.execute("SELECT issues_synced_at FROM repositories").fetchone()
+    assert "Loaded from cache" in import_project()
+    assert "demo/project#7" in fetch("/")
+    html = fetch("/?repo=demo%2Fproject&q=%237&free=true&beginner=true&clear=true&recent=true", "results")
+    assert "1 open issue" in html and "https://github.com/demo/project/issues/7" in html
+    assert github_requests.call_count == 4
+    assert db.execute("SELECT issues_synced_at FROM repositories").fetchone() == before
+
+
+def test_workflow_expired_refresh(db: psycopg.Connection, github_requests: Mock) -> None:
+    github_requests.side_effect = sample_download(db)
+    assert "Imported from GitHub" in import_project()
+    db.execute("UPDATE repositories SET issues_synced_at = now() - interval '15 minutes'")
+    github_requests.side_effect = sample_download(db, "Revised title")
+    assert "Imported from GitHub" in import_project()
+    assert "Revised title" in fetch("/")
+    assert db.execute("SELECT count(*) FROM issues").fetchone() == (1,)
+    assert "Loaded from cache" in import_project()
+    assert github_requests.call_count == 8
+
+
+def test_workflow_interrupted_refresh(db: psycopg.Connection, github_requests: Mock) -> None:
+    github_requests.side_effect = sample_download(db)
+    assert "Imported from GitHub" in import_project()
+    stale = db.execute("""
+        UPDATE repositories SET issues_synced_at = now() - interval '16 minutes'
+        RETURNING issues_synced_at
+    """).fetchone()
+    download = sample_download(db, "Partial update")
+    github_requests.side_effect = [download[0], (download[2][0], '<next>; rel="next"'), RateLimited(600)]
+    error = import_project()
+    assert "Retry" in error and "600 seconds" in error
+    html = fetch("/")
+    assert "Sample data" in html and "Partial update" not in html
+    assert db.execute("SELECT issues_synced_at FROM repositories").fetchone() == stale
+    github_requests.side_effect = sample_download(db, "Recovered")
+    assert "Imported from GitHub" in import_project()
+    assert "Recovered" in fetch("/")
 
 
 def test_single_card_update() -> None:
