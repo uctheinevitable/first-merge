@@ -179,3 +179,19 @@ Show the most recently completed BM25 validation run. A pilot or a partial
 run cannot replace it. Reuse the notebook report calculation against PostgreSQL.
 Derive file order from each path's earliest final chunk. Treat audit JSON as
 optional so a missing local cache cannot hide the saved experiment.
+
+## Step 6.2 — Local embedding pilot
+
+Use Transformers directly with Jina's nl2code prompts and last-token pooling.
+Start with one unpadded input and a 512-token limit including the instruction
+to bound GPU memory on the 6 GiB laptop. This can drop late clues. Report
+original and used lengths and revisit the limit before bulk evaluation.
+Keep normalized float32 vectors on CPU so comparisons do not retain GPU state.
+
+## Step 6.3 — Embedding reuse
+
+Cache the entire input with its role, prompt, model revision, precision, token
+limit and vector format. Identical text can share a vector across snapshots.
+Keep citations separate. Batch size affects rounding, so record it for timing
+and use fresh cache directories for controlled batch comparisons. Start at four
+inputs per forward pass until the repository pilot measures memory use.
