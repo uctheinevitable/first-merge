@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.responses import Response
 from fastapi.templating import Jinja2Templates
 
+from backend.api import evaluation
 from backend.api.samples import ISSUES, STATES, Issue
 from database.queries import board as board_query
 
@@ -99,6 +100,18 @@ def change_state(request: Request, number: int, state: int) -> Response:
 
 
 @router.get("/evaluation")
+def evaluation_page(request: Request, outcome: str = "all", page: int = 1) -> HTMLResponse:
+    if outcome not in evaluation.FILTERS or page < 1:
+        raise HTTPException(404, "Unknown evaluation filter or page")
+    try:
+        context = evaluation.dashboard(outcome, page)
+    except psycopg.Error:
+        response = render(request, "evaluation", unavailable=True)
+        response.status_code = 503
+        return response
+    return render(request, "evaluation", **context)
+
+
 @router.get("/styleguide")
 def reference(request: Request) -> HTMLResponse:
     return render(request, request.url.path.strip("/"))

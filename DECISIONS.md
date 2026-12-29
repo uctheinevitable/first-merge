@@ -149,3 +149,33 @@ citations for candidate and final stages independently of the live index.
 This duplicates some metadata but keeps old runs inspectable after cleanup.
 Save each issue and both rankings atomically. Failed requests and no-target
 exclusions have no scores. A measured miss contributes zero hits.
+
+## Step 5.7 — One-issue BM25 pilot
+
+Use a fresh rollback-only schema in firstmerge_test and a temporary file cache.
+Persist only completed pilot evidence in firstmerge. Restrict retrieval to
+code and use the existing score and UUID ordering at depth 50 for both stages.
+Keep pilot runs separate from full validation summaries. Use the first frozen
+position for repeatability, regardless of whether its target ranks highly.
+
+## Step 5.8 — Resumable validation baseline
+
+Repeat the pilot search protocol in frozen order and commit each outcome
+independently. Rebuild summaries from stored counts so interrupted runs retain
+their earlier measurements. Require matching manifest, settings and hardware
+on resume. Keep missing targets and processing errors separate from misses.
+Use issue-text heuristics for overlapping diagnostic groups only.
+
+## Step 5.8.1 — Checkpoint recovery
+
+Resume automatically only when one unfinished run matches the original
+configuration. Recover by committed instance ID, including excluded issues.
+Keep the experiment fingerprint unchanged because the warning filter and
+diagnostic output do not affect ranking. Token status reports presence only.
+
+## Step 5.9 — Evaluation screen
+
+Show the most recently completed BM25 validation run. A pilot or a partial
+run cannot replace it. Reuse the notebook report calculation against PostgreSQL.
+Derive file order from each path's earliest final chunk. Treat audit JSON as
+optional so a missing local cache cannot hide the saved experiment.

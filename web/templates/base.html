@@ -35,7 +35,7 @@
 </div></header>
 <main class="wrap" id="main">
   <div class="heading"><div>
-    <div class="eyebrow">{% if not live_brief and request.url.path not in ['/', '/health', '/repositories'] %}<span class="badge">Sample data</span> {% endif %}{% block context %}brook / streamkit{% endblock %}</div>
+    <div class="eyebrow">{% if not live_brief and request.url.path not in ['/', '/health', '/repositories', '/evaluation'] %}<span class="badge">Sample data</span> {% endif %}{% block context %}brook / streamkit{% endblock %}</div>
     <h1>{% block title %}FirstMerge{% endblock %}</h1>
   </div>{% block action %}{% endblock %}</div>
   {% block body %}{% endblock %}

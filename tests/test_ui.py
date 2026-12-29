@@ -14,7 +14,7 @@ import pytest
 import psycopg
 
 from backend.main import app
-from backend.api import briefs, repositories
+from backend.api import briefs, evaluation, repositories
 from backend.brief import jobs as brief_jobs
 from backend.index.pipeline import index_snapshot
 from backend.ingest.snapshot import Snapshot
@@ -78,12 +78,15 @@ def local_index(monkeypatch: pytest.MonkeyPatch) -> Mock:
     "/", "/repositories", "/issues/248", "/issues/243", "/issues/237",
     "/issues/221", "/contributions", "/evaluation", "/styleguide",
 ])
-def test_page(url: str, local_index: Mock, board_rows: Mock) -> None:
+def test_page(url: str, local_index: Mock, board_rows: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(evaluation, "dashboard", Mock(return_value={}))
     html = fetch(url)
     if url == "/":
         assert "Sample data" not in html and "All repositories" in html
     elif url == "/repositories":
         assert "Sample data" not in html and 'hx-post="/repositories"' in html
+    elif url == "/evaluation":
+        assert "Sample data" not in html and "Validation subset" in html
     else:
         assert "Sample data" in html
     for token in ("og:image", "twitter:card", "theme-color", "mark.svg", "app.css",
@@ -399,8 +402,101 @@ def test_active_import_and_local_removal(local_index: Mock) -> None:
     local_index.assert_not_called()
 
 
-def test_empty_evaluation() -> None:
+@pytest.fixture
+def evaluation_db(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> psycopg.Connection:
+    """Keep local audit files and development runs outside the route tests."""
+    monkeypatch.setattr(evaluation, "connect", lambda: nullcontext(db))
+    monkeypatch.setattr(evaluation, "CACHE", tmp_path)
+    return db
+
+
+def evaluation_run(db: psycopg.Connection, split: str = "validation", count: int = 2) -> int:
+    """Sample data. Supply a clue group for each scored instance."""
+    from database.queries.evaluation import start_run
+
+    return start_run(
+        db, method="bm25", dataset=evaluation.DATASETS[0].name,
+        dataset_revision=evaluation.DATASETS[0].revision, split_name=split,
+        manifest_sha256="b" * 64, seed=42, expected_count=count,
+        settings={"clues": {"demo__one-1": ["file_path"]}}, hardware={"device": "cpu"},
+    )
+
+
+def test_empty_evaluation(evaluation_db: psycopg.Connection) -> None:
+    from database.queries.evaluation import finish_run, save_result
+    from ml.data.split import Instance
+
+    db = evaluation_db
+    pilot = evaluation_run(db, "validation-pilot", 1)
+    save_result(db, pilot, Instance("demo/one", "pilot", "a" * 40), targets=())
+    finish_run(db, pilot)
+    evaluation_run(db)
     page = fetch("/evaluation")
-    assert "Acc@5" in page and "Recall@5" in page and "MRR" in page
-    assert page.count(">—</td>") == 16
-    assert "Step 5" not in page and "not available yet" in page
+    assert "No completed BM25 validation run" in page
+    assert "python -m ml.eval.baseline --status" in page
+    assert "Sample data" not in page and "0.00%" not in page
+
+
+def test_evaluation_results(evaluation_db: psycopg.Connection) -> None:
+    from database.queries.evaluation import Prediction, finish_run, save_result
+    from ml.data.split import Instance
+
+    db = evaluation_db
+    run = evaluation_run(db)
+    ranking = tuple(Prediction(UUID(int=i), path, 1, 2, 1.0) for i, path in enumerate(
+        ("other.py", "other.py", "src/<target>.py", "third.py", "fourth.py", "fifth.py", "sixth.py"), 1
+    ))
+    save_result(db, run, Instance("demo/one", "demo__one-1", "a" * 40),
+                targets=("src/<target>.py", "missing.py"), candidates=ranking,
+                final=ranking, latency_ms=12.25)
+    save_result(db, run, Instance("demo/one", "excluded-2", "b" * 40), targets=())
+    finish_run(db, run)
+    evaluation_run(db)
+    page = fetch("/evaluation")
+    assert f"Run {run} · Seed 42" in page and "1 of 2 issues scored" in page
+    assert "0.00%" in page and "50.00%" in page and "0.5000" in page and "12.25 ms" in page
+    assert "File path" in page and "demo/one" in page and "No matching local audit" in page
+    assert "src/&lt;target&gt;.py" in page and "<target>" not in page
+    assert page.count("other.py") == 1 and "fifth.py" in page and "sixth.py" not in page
+    assert "Sample data" not in page and "No eligible target" in page
+    excluded = fetch("/evaluation?outcome=no_target")
+    assert "excluded-2" in excluded and "demo__one-1" not in excluded
+    assert "No issues match this filter" in fetch("/evaluation?outcome=miss")
+
+
+def test_evaluation_audit_and_paging(evaluation_db: psycopg.Connection, tmp_path: Path) -> None:
+    import json
+    from dataclasses import asdict
+    from database.queries.evaluation import finish_run, save_result
+    from ml.data.split import Instance
+
+    db = evaluation_db
+    run = evaluation_run(db, count=11)
+    for i in range(11):
+        save_result(db, run, Instance("demo/one", f"demo-{i:02}", "c" * 40), targets=())
+    finish_run(db, run)
+    payload = {
+        "sources": [asdict(item) for item in evaluation.DATASETS],
+        "summary": {"train_instances": 1234, "test_instances": 50, "shared_repositories": 2,
+                    "possible_shared_instances": 4, "eligible_without_shared_repositories": 850},
+    }
+    audit = tmp_path / "audit.json"
+    audit.write_text(json.dumps(payload), encoding="utf-8")
+    page = fetch("/evaluation?outcome=no_target&page=2")
+    assert "1,234 SWE-bench" in page and "850 candidates" in page
+    assert "No issues could be scored" in page and "0.00%" not in page
+    assert "Page 2 of 2" in page and "demo-10" in page and "demo-09" not in page
+    assert "outcome=no_target&amp;page=1#issues" in page
+    payload["sources"][0]["revision"] = "old"
+    audit.write_text(json.dumps(payload), encoding="utf-8")
+    assert "No matching local audit" in fetch("/evaluation")
+
+
+def test_evaluation_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(evaluation, "dashboard", Mock(side_effect=psycopg.OperationalError("private")))
+    page = fetch("/evaluation", status=503)
+    assert "Check PostgreSQL" in page and "private" not in page
+    fetch("/evaluation?outcome=unknown", status=404)
+    fetch("/evaluation?page=0", status=404)
