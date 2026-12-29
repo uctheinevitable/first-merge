@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 from unittest.mock import MagicMock, Mock
 from uuid import UUID
+from zipfile import ZipFile
 from urllib.parse import urlsplit
 
 import pytest
@@ -15,6 +16,8 @@ import psycopg
 from backend.main import app
 from backend.api import briefs, repositories
 from backend.brief import jobs as brief_jobs
+from backend.index.pipeline import index_snapshot
+from backend.ingest.snapshot import Snapshot
 from database.queries import indexing
 from backend.ingest import jobs
 from backend.ingest.github import GitHubClient, GitHubError, RateLimited
@@ -115,7 +118,7 @@ def test_repository_board_links(board_rows: Mock) -> None:
 def brief_page(db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     # Sample data. Use the same rollback-only connection for the background task.
     monkeypatch.setattr(briefs, "analyses", brief_jobs.Analyses())
-    for module in (briefs, brief_jobs):
+    for module in (briefs, brief_jobs, board):
         monkeypatch.setattr(module, "connect", lambda: nullcontext(db))
     monkeypatch.setattr(brief_jobs, "build_brief", partial(brief_jobs.build_brief, root=tmp_path))
     db.execute("INSERT INTO repositories (github_id, full_name) VALUES (42, 'demo/project')")
@@ -147,6 +150,56 @@ def test_live_brief(db: psycopg.Connection, brief_page: str) -> None:
     assert "https://github.com/demo/project/blob/" + "b" * 40 + "/src/main.py#L4-L5" in trail
     assert "&lt;em&gt;parse&lt;/em&gt;" in trail and "&lt;script&gt;" in trail
     assert "No matching documentation" in trail and "Sample data" not in trail
+
+
+def test_board_to_pinned_citations(
+    db: psycopg.Connection, brief_page: str, tmp_path: Path
+) -> None:
+    """Sample data. Follow the board link through real chunking, ranking and rendering."""
+    # A second repository has the same issue number and a newer snapshot.
+    for repo_id, name, sha in [(42, "project", "a" * 40), (43, "other", "b" * 40)]:
+        archive = tmp_path / f"{sha}.zip"
+        with ZipFile(archive, "w") as output:
+            output.writestr(f"{name}-{sha}/src/{name}.py",
+                            b"# Sample data\r\n\r\ndef parse():\r\n    return 42\r\n")
+            output.writestr(f"{name}-{sha}/README.md", b"# Parse\nRead the input.\n")
+        index_snapshot(db, f"demo/{name}", Snapshot(repo_id, sha, archive, True),
+                       cache_root=tmp_path / "chunks")
+    db.execute("""
+        INSERT INTO issues (github_id, repository_id, number, title, state,
+                            labels, assignees, created_at, updated_at)
+        VALUES (2, 43, 7, 'Parse other input', 'open', '{}', '{}', now(), now())
+    """)
+    rows = fetch("/?repo=demo%2Fproject&q=%237", "results")
+    links = re.findall(r'href="(/brief/[^"]+)"', rows)
+    assert links == [brief_page]
+    trail = poll_brief(fetch(links[0]))
+    base = "https://github.com/demo/project/blob/" + "a" * 40
+    assert re.findall(r'href="([^"]+/blob/[^"]+)"', trail) == [
+        base + "/src/project.py#L3-L4",
+        base + "/README.md?plain=1#L1-L2",
+    ]
+    assert "<b>3</b>  def parse():" in trail and "<b>2</b>  Read the input." in trail
+    assert "demo/other" not in trail
+    assert poll_brief(fetch(links[0])) == trail
+
+
+def test_reanalysis_updates_commit_and_lines(
+    db: psycopg.Connection, brief_page: str, tmp_path: Path
+) -> None:
+    """Sample data. The function stays identical but moves in a later commit."""
+    previous = ""
+    for sha, prefix, anchor in [("c" * 40, b"", "#L1-L2"), ("d" * 40, b"\n\n", "#L3-L4")]:
+        archive = tmp_path / f"{sha}.zip"
+        with ZipFile(archive, "w") as output:
+            output.writestr(f"project-{sha}/main.py", prefix + b"def parse():\n    pass\n")
+        index_snapshot(db, "demo/project", Snapshot(42, sha, archive, True),
+                       cache_root=tmp_path / "chunks")
+        trail = poll_brief(fetch(brief_page))
+        if previous:
+            assert previous not in trail
+        previous = f"https://github.com/demo/project/blob/{sha}/main.py{anchor}"
+        assert previous in trail
 
 
 def test_unindexed_issue(brief_page: str) -> None:
