@@ -43,3 +43,10 @@ files directly to preserve original bytes and avoid extracting untrusted paths.
 Check public visibility and HEAD on each fetch. Only the API receives a token.
 Reject archives above 64 MiB or selected sources above 2 MiB per file or
 256 MiB combined to bound local resource use.
+
+## Step 3.3 — Python definition boundaries
+
+Keep whole classes and functions as well as their nested definitions. The overlap
+preserves context and lets a method have its own citation. Use dotted names,
+include decorators and retain original line endings. Files without definitions
+yield no chunks. Report decoding and syntax failures separately from empty files.
