@@ -14,6 +14,8 @@ CACHE = Path(__file__).resolve().parents[2] / "caches" / "datasets"
 
 @dataclass(frozen=True)
 class Dataset:
+    """Pin both the source revision and the expected bytes of one benchmark split."""
+
     name: str
     split: str
     revision: str
@@ -57,6 +59,14 @@ def _download(dataset: Dataset, path: Path) -> None:
             if output.tell() + len(block) > dataset.size:
                 raise ValueError("Download exceeds pinned file size")
             output.write(block)
+
+
+def cached_split(dataset: Dataset, cache: Path = CACHE) -> Path:
+    """Verification must fail on missing or altered data without repairing the cache."""
+    path = cache / dataset.name / dataset.revision / f"{dataset.split}.parquet"
+    if not _verified(path, dataset):
+        raise ValueError(f"Missing or invalid cached split: {dataset.name} [{dataset.split}]")
+    return path
 
 
 def acquire(dataset: Dataset, cache: Path = CACHE) -> tuple[Path, bool]:

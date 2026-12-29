@@ -47,6 +47,76 @@ frozen position. Do not feed patch text, paths or hints into retrieval.
 When documenting evaluation code, explain coordinate systems, exclusions
 and leakage risks in plain language beside the logic they affect.
 
+### Single-issue pilot
+
+From the project root run `python -m ml.eval.pilot --index 1` with migration
+003 applied. Review `ml/notebooks/05_bm25_pilot.ipynb`. Each invocation records
+a separate one-issue validation subset in the main database. The manifest
+hash identifies the parent sample. The settings include the frozen position.
+Use only the historical problem statement as the query.
+
+Index time covers fresh parsing, PostgreSQL indexing and both BM25 builds.
+Search time covers tokenization, ranking up to 50 positive code chunks and
+loading citations. Download, verification and result storage are separate.
+Treat the size and time extrapolations as planning estimates. The temporary
+index is discarded per snapshot. ZIPs remain cached. Check the PostgreSQL
+volume separately if it differs from the workspace drive.
+
+### BM25 validation baseline
+
+Run `python -m ml.eval.baseline` only to start a new experiment. Run one worker
+at a time because the scratch schema is shared. Each outcome commits separately.
+
+- Check `python -m ml.eval.baseline --status` at any time. It only reads local
+  checkpoints and reports whether the API client has a token configured.
+  Token validity and permissions cannot be verified offline.
+- After a rate-limit pause, wait until the printed local retry time. Use
+  `python -m ml.eval.baseline --resume` to continue one compatible unfinished run.
+  A progress counter such as [59/100] identifies a sample position.
+- When several runs match, use the explicit command printed by status for
+  the intended run. Resuming a completed ID only rebuilds the report.
+  Neither resume mode creates a new experiment.
+
+Review `ml/notebooks/06_bm25_baseline.ipynb` and the local report in
+`caches/benchmarks/evaluation/`. Check pending, excluded and error counts before
+using any scores. Resume skips all committed outcomes, including errors.
+Review persistent failures before starting another trial. Keep the 100 frozen
+positions and evaluate the pilot issue again alongside the others.
+
+Group scored issues by repository and by issue-text clues. The rules detect
+Python filenames, traceback markers and likely calls, definitions or class
+names. These are approximate, overlapping groups. No clue means no rule matched.
+
+### Evaluation screen
+
+Open `/evaluation` to see the latest completed BM25 validation run. The page
+uses the same summary calculation as the notebook. It reads stored predictions
+and never starts a new evaluation. The optional audit comes from
+`caches/datasets/audit.json` when the source revisions match.
+
+Check the run ID, counts and rounded values against the CLI report. Select
+a retrieval outcome, open an issue and compare its expected paths with the
+first five distinct files in the final ranking. Check pagination and Back.
+Repeat in both themes at 360 px, including long paths, visible keyboard focus,
+readable metric labels and no sideways scrolling.
+
+### Reproducibility checks
+
+Use `python -m ml.eval.verify --run 2` for local run 2, substituting the ID
+of a completed BM25 validation run on another installation. This checks both
+cached Parquet files, regenerates the seeded manifest in memory, compares the
+run configuration and patch targets, and recomputes hit counts and first ranks
+from stored predictions. The exported JSON must match the database report.
+This checks saved evidence only.
+
+Add `--replay` to rebuild each scored snapshot using the cached ZIPs. Run one
+worker at a time. No GitHub requests or new evaluation runs are made. A missing
+or ambiguous ZIP stops the check. The scratch schema in firstmerge_test is rolled
+back after each issue. Chunk IDs, ranks, paths and line ranges must match exactly.
+BM25 scores use relative tolerance 1e-6 and absolute tolerance 1e-9. Fresh timings
+vary with machine load and are excluded from the comparison. Use the original
+hardware and software configuration for this local regression check.
+
 **Patch to chunk** (read files at `base_commit`, use old-side lines):
 
 - Changes to imports, globals or top-level code map to module-level chunks. Deleted functions map using the old snapshot; renames use the original path.
