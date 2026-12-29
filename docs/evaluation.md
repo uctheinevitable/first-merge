@@ -17,8 +17,35 @@ results. Clear outputs before committing. Use validation data for debugging rank
 Audit counts refer to benchmark instances. Within a repository, flag an ID match
 or identical issue text after whitespace normalization. These are possible shared
 issues. Reworded issues with different IDs can escape detection, and templates
-can cause false matches. Compare the remaining pool with and without shared
-repositories before selecting a policy. Patch eligibility is checked separately.
+can cause false matches. Exclude all repositories shared with Loc-Bench.
+
+### Fixed validation subset
+
+Run `python -m ml.data.split` twice and compare the printed SHA-256 values.
+Review `ml/notebooks/02_validation_split.ipynb` in the base kernel.
+The ignored `caches/datasets/split-v1.json` stores the pinned sources, seed,
+original IDs, repositories and base commits. A changed split cannot overwrite it.
+
+Seed 42 orders repositories and instances by SHA-256. Take four repositories
+with at least 25 candidates each, then 25 instances per repository. Exclude
+their remaining instances from training. Report the result as a balanced
+validation subset. Record later snapshot and patch exclusions without silently
+replacing selected issues. The training pool is provisional.
+
+### Historical targets
+
+Run `python -m ml.data.history` to inspect all frozen patches locally after
+Step 5.3. Use `--first` for one GitHub snapshot or `--index 12` to inspect
+position 12 in the original one-based order. The notebook
+`ml/notebooks/03_historical_targets.ipynb` summarizes coverage by repository.
+The CLI checks old text and context against UTF-8 bytes with normalized line
+endings. An insertion without context only allows a position check.
+
+Report existing Python paths from the repair patch. Track new files and other
+languages separately. Keep unsupported patches visible and preserve every
+frozen position. Do not feed patch text, paths or hints into retrieval.
+When documenting evaluation code, explain coordinate systems, exclusions
+and leakage risks in plain language beside the logic they affect.
 
 **Patch to chunk** (read files at `base_commit`, use old-side lines):
 
@@ -38,6 +65,23 @@ repositories before selecting a policy. Patch eligibility is checked separately.
 - Live app: the indexed commit and current public information.
 
 **Metrics**
+
+Use `ml/eval/metrics.py` and review the worked example in
+`ml/notebooks/04_retrieval_metrics.ipynb`. These are FirstMerge definitions.
+
+- Supply chunk paths in descending score order with deterministic ties. The
+  first occurrence of each path gives its file rank. Keep the original
+  pre-reranking candidate list separate from the final ranking.
+- Acc@5 requires every distinct eligible path in the first five files. Keep
+  issues with more than five paths and report their count. Recall@5 is the
+  fraction found per issue. Average issues equally.
+- MRR uses the first relevant file anywhere in the supplied ranking. A miss
+  contributes zero. Record the retrieval depth with benchmark results.
+- For candidate Recall@50, truncate to 50 chunks before deduplicating paths.
+- Count issues without targets separately. Empty search results score zero
+  for eligible issues. Track patch, snapshot and retrieval errors separately.
+- Measure retrieval latency in milliseconds for scored issues. Use inclusive
+  linear interpolation for p50 and p95. Empty groups have undefined metrics.
 
 - File-level Acc@5 (all changed files in the top 5), Recall@5, MRR, p50 and p95 latency; then function level. Check definitions against LocAgent's code before comparing.
 - Candidate Recall@50: how many changed files the top 50 chunks cover before reranking.

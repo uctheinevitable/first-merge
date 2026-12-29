@@ -116,3 +116,27 @@ This reduces the candidate pool from 18,994 after instance filtering to
 the 500-instance pilot while testing transfer to unseen repositories.
 Reserve whole validation repositories and recheck capacity after snapshot
 and patch checks before scaling toward 3,000 training instances.
+
+## Step 5.3 — Fixed validation subset
+
+Use seed 42 and stable hash ordering over repository names, then instance IDs
+within each selected repository. Four projects contribute 25 instances each.
+Equal quotas limit dominance by large repositories but leave small repositories
+with fewer than 25 candidates out of validation. Reserve all four projects
+from training. Keep the manifest local and reproducible from pinned inputs.
+
+## Step 5.4 — Historical file targets
+
+Use the original path in the repair diff and the exact GitHub base commit.
+Limit this baseline to existing Python files. Record other files separately
+and reject unsupported patches as a whole to avoid incomplete labels.
+Keep insertions as boundaries until Step 8 can determine enclosing scopes.
+Use the existing ZIP reader and limits. Never apply the patch.
+
+## Step 5.5 — File-level scoring
+
+Weight each eligible issue equally. Count all targets for strict Acc@5 even
+when more than five files changed. Report this limitation alongside recall.
+Keep empty rankings as misses and no-target issues as explicit exclusions.
+Use the full supplied file ranking for MRR and only the original first 50
+chunks for candidate recall. Use inclusive percentiles for small samples.
