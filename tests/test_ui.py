@@ -2,16 +2,20 @@
 
 import asyncio
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 import re
 from unittest.mock import MagicMock, Mock
+from uuid import UUID
 from urllib.parse import urlsplit
 
 import pytest
 import psycopg
 
 from backend.main import app
-from backend.api import repositories
+from backend.api import briefs, repositories
+from backend.brief import jobs as brief_jobs
+from database.queries import indexing
 from backend.ingest import jobs
 from backend.ingest.github import GitHubClient, GitHubError, RateLimited
 from backend.ingest.sync import SyncResult
@@ -99,10 +103,75 @@ def test_repository_board_links(board_rows: Mock) -> None:
     html = fetch("/")
     for repo in ["demo/one", "demo/two"]:
         assert f'href="https://github.com/{repo}/issues/248"' in html
+        assert f'href="/brief/{repo}/248"' in html
+    assert "Analyse issue" in html
     assert 'href="/issues/248"' not in html and "PR status unverified" in html
     scoped = fetch("/?repo=demo%2Fone&sort=title")
     board_rows.assert_called_with("", False, False, False, "title", "demo/one")
     assert 'name="repo" value="demo/one"' in scoped
+
+
+@pytest.fixture
+def brief_page(db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    # Sample data. Use the same rollback-only connection for the background task.
+    monkeypatch.setattr(briefs, "analyses", brief_jobs.Analyses())
+    for module in (briefs, brief_jobs):
+        monkeypatch.setattr(module, "connect", lambda: nullcontext(db))
+    monkeypatch.setattr(brief_jobs, "build_brief", partial(brief_jobs.build_brief, root=tmp_path))
+    db.execute("INSERT INTO repositories (github_id, full_name) VALUES (42, 'demo/project')")
+    db.execute("""
+        INSERT INTO issues (github_id, repository_id, number, title, body, state,
+                            labels, assignees, created_at, updated_at)
+        VALUES (1, 42, 7, 'Fix parse <script>', '<em>parse</em>', 'open', '{}', '{}', now(), now())
+    """)
+    return "/brief/demo/project/7"
+
+
+def poll_brief(page: str, status: int = 200) -> str:
+    poll = re.search(r'hx-get="(/analysis/[a-f0-9]+)"', page)
+    assert poll is not None
+    return fetch(poll.group(1), "analysis", status=status)
+
+
+def test_live_brief(db: psycopg.Connection, brief_page: str) -> None:
+    indexing.begin_snapshot(db, 42, "demo/project", "a" * 40)
+    sid = indexing.begin_snapshot(db, 42, "demo/project", "b" * 40)
+    file_id = indexing.save_file(db, sid, "src/main.py", "c" * 64, "v1")
+    db.execute(indexing.INSERT_CODE, (file_id, UUID(int=1), "parse", 4, 5,
+                                     "d" * 64, "def parse():\n    return '<script>'"))
+    page = fetch(brief_page)
+    assert "Fix parse &lt;script&gt;" in page and "Sample data" not in page
+    assert "Reading the cached issue" in page and 'hx-target="#analysis"' in page
+    trail = poll_brief(page)
+    assert "Patch trail" in trail and "<html" not in trail
+    assert "https://github.com/demo/project/blob/" + "b" * 40 + "/src/main.py#L4-L5" in trail
+    assert "&lt;em&gt;parse&lt;/em&gt;" in trail and "&lt;script&gt;" in trail
+    assert "No matching documentation" in trail and "Sample data" not in trail
+
+
+def test_unindexed_issue(brief_page: str) -> None:
+    page = fetch(brief_page)
+    assert "python -m backend.index.pipeline demo/project" in page
+    assert "Retry analysis" in page and "/analysis/" not in page
+
+
+def test_missing_issue(brief_page: str) -> None:
+    assert "open issue cache" in fetch(brief_page + "0", status=404)
+
+
+def test_expired_analysis(brief_page: str) -> None:
+    assert "Retry analysis" in fetch("/analysis/expired", "analysis", status=410)
+
+
+def test_analysis_failure_and_retry(
+    db: psycopg.Connection, brief_page: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    indexing.begin_snapshot(db, 42, "demo/project", "a" * 40)
+    with monkeypatch.context() as patch:
+        patch.setattr(brief_jobs, "build_brief", Mock(side_effect=ValueError("private error")))
+        error = poll_brief(fetch(brief_page), 503)
+        assert "Retry analysis" in error and "private error" not in error
+    assert "No matching code" in poll_brief(fetch(brief_page))
 
 
 def test_board_empty_and_unavailable(board_rows: Mock) -> None:

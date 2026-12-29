@@ -28,14 +28,14 @@
   <a class="brand" href="/"><img width="32" height="32" alt="" src="{{ asset_url('mark.svg') }}">FirstMerge</a>
   <nav aria-label="Main">
   {% for url,label in [('/','Issues'),('/repositories','Repositories'),('/contributions','My contributions'),('/evaluation','Evaluation')] %}
-    <a href="{{ url }}" {% if request.url.path == url or (url == '/' and item is defined) %}aria-current="page"{% endif %}>{{ label }}</a>
+    <a href="{{ url }}" {% if request.url.path == url or (url == '/' and (item is defined or live_brief)) %}aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
   </nav>
   <label class="switch"><input id="theme" type="checkbox" role="switch">Light theme</label>
 </div></header>
 <main class="wrap" id="main">
   <div class="heading"><div>
-    <div class="eyebrow">{% if request.url.path not in ['/', '/health', '/repositories'] %}<span class="badge">Sample data</span> {% endif %}{% block context %}brook / streamkit{% endblock %}</div>
+    <div class="eyebrow">{% if not live_brief and request.url.path not in ['/', '/health', '/repositories'] %}<span class="badge">Sample data</span> {% endif %}{% block context %}brook / streamkit{% endblock %}</div>
     <h1>{% block title %}FirstMerge{% endblock %}</h1>
   </div>{% block action %}{% endblock %}</div>
   {% block body %}{% endblock %}

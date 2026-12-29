@@ -14,6 +14,21 @@ class Location:
     end_line: int
 
 
+def latest_snapshot(
+    conn: psycopg.Connection, repository: str, number: int
+) -> tuple[str, int | None] | None:
+    """Distinguish a missing open issue from an issue awaiting indexing."""
+    return conn.execute("""
+        SELECT i.title, (
+            SELECT s.id FROM repository_snapshots s
+            WHERE s.repository_id = r.github_id
+            ORDER BY s.created_at DESC, s.id DESC LIMIT 1
+        )
+        FROM repositories r JOIN issues i ON i.repository_id = r.github_id
+        WHERE lower(r.full_name) = lower(%s) AND i.number = %s AND i.state = 'open'
+    """, (repository, number)).fetchone()
+
+
 def list_issues(conn: psycopg.Connection, snapshot_id: int) -> list[tuple[int, str]]:
     return conn.execute("""
         SELECT i.number, i.title FROM repository_snapshots s

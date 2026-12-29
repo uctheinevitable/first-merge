@@ -1,6 +1,7 @@
 """Build a local contribution brief from a cached issue and a stored snapshot."""
 
 import argparse
+from collections.abc import Callable
 from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
@@ -58,11 +59,16 @@ def cite(issue: Issue, match: Match, terms: set[str]) -> Citation:
 
 
 def build_brief(
-    conn: psycopg.Connection, snapshot_id: int, number: int, *, root: Path = ROOT
+    conn: psycopg.Connection, snapshot_id: int, number: int, *, root: Path = ROOT,
+    progress: Callable[[str], None] | None = None,
 ) -> Brief:
     issue = load_issue(conn, snapshot_id, number)
     tokens = tokenize(issue.text)
+    if progress:
+        progress("Ranking code and documentation")
     results = retrieve_terms(conn, snapshot_id, tokens, root=root)
+    if progress:
+        progress("Checking citations and preparing previews")
     terms = set(tokens)
     return Brief(
         issue,

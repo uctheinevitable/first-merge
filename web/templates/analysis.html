@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block context %}<a href="/">Issues</a> / {{ repository }} #{{ number }}{% endblock %}
+{% block action %}<a class="button" href="https://github.com/{{ repository }}/issues/{{ number }}">Open on GitHub ↗</a>{% endblock %}
+{% block body %}
+<div id="analysis">
+{% if needs_index %}
+  <section class="card stack">
+    <h2>Index {{ repository }} first</h2>
+    <p>The issue is saved, but there’s no local code snapshot. Run this in PowerShell from the FirstMerge project folder, then retry.</p>
+    <pre><code>python -m backend.index.pipeline {{ repository }}</code></pre>
+    <div><a href="" class="button primary">Retry analysis</a></div>
+  </section>
+{% else %}
+  {% include 'analysis_status.html' %}
+{% endif %}
+</div>
+{% endblock %}

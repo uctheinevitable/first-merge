@@ -17,7 +17,7 @@
     <p{% if issue.assigned or issue.linked %} class="warning"{% endif %}>{{ 'Assigned' if issue.assigned else 'Unassigned' }} ·
       {% if issue.linked is none %}PR status unverified{% elif issue.linked %}Open PR linked{% else %}No linked open PR{% endif %}</p>
   </div>
-  <a class="button" href="{{ url }}" aria-label="Open {{ issue.repository }} issue {{ issue.number }} on GitHub">Open issue</a>
+  <a class="button" href="/brief/{{ issue.repository|urlencode }}/{{ issue.number }}" aria-label="Analyse issue {{ issue.repository }} #{{ issue.number }}">Analyse issue</a>
 </article>
 {% else %}<article>{% if filtering %}<h3>No matching issues</h3><p>Try a shorter search or reset the filters.</p>
 {% else %}<h3>No open issues</h3><p><a href="/repositories">Add or refresh a repository</a> to load open issues.</p>{% endif %}</article>{% endfor %}

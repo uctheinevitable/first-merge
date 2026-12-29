@@ -1,0 +1,18 @@
+{% if error %}
+<section class="card stack" role="alert">
+  <h2>Brief unavailable</h2><p class="warning">{{ error }}</p>
+  <div class="meta"><a class="button" href="">Retry analysis</a><a href="/repositories">Repositories</a></div>
+</section>
+{% elif job.result %}
+  {% set brief = job.result %}
+  {% include 'patch_trail.html' %}
+{% else %}
+<section class="card stack" hx-get="/analysis/{{ job.key }}" hx-trigger="load delay:400ms"
+         hx-target="#analysis" hx-indicator="#analysis">
+  <h2>Preparing your patch trail</h2>
+  <p role="status">{{ job.stage }}…</p>
+  <progress aria-label="{{ job.stage }}"></progress>
+  <div class="analysis-placeholder" aria-hidden="true"><div class="ghost"></div><div class="ghost"></div></div>
+  <small>If progress stops, <a href="">retry analysis</a>.</small>
+</section>
+{% endif %}
