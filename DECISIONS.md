@@ -28,3 +28,10 @@ During import, GitHub Search `-linked:pr` provides evidence of no closing refere
 for matching issue IDs and update times. This can exclude issues with closed links.
 Only fresh matches without a known open PR pass the filter. Missing, stale or
 incomplete evidence stays unverified. Search failure does not block issue import.
+
+## Step 3.1 — Chunk identity across commits
+
+Use (file_id, chunk_id) as the primary key for code and documentation.
+The UUIDv5 can recur when a chunk is unchanged across commits. Each snapshot
+owns its file rows, so deleting one snapshot preserves the others. This repeats
+some text in PostgreSQL but keeps snapshot cleanup simple. Use SHA-256 for content.
