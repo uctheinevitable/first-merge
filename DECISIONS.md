@@ -50,3 +50,11 @@ Keep whole classes and functions as well as their nested definitions. The overla
 preserves context and lets a method have its own citation. Use dotted names,
 include decorators and retain original line endings. Files without definitions
 yield no chunks. Report decoding and syntax failures separately from empty files.
+
+## Step 3.4 — Documentation sections
+
+Each heading starts a section that ends before the next heading at any level.
+Keep nonblank introductory text with a null heading and retain heading markup
+in the content. Scan common Markdown and reStructuredText syntax without
+rendering directives or following includes. This keeps sections disjoint but
+does not reproduce every renderer's interpretation of complex markup.
