@@ -100,3 +100,19 @@ Pin each public Parquet split by Hugging Face commit, byte count and SHA-256.
 Use DuckDB in memory to inspect local files without a dataset loader or extra
 database service. PostgreSQL remains the store for evaluation results.
 Preview identifiers only. A dataset revision change requires reviewing the pins.
+
+## Step 5.2 — Exploration and overlap
+
+Keep reusable calculations in tested Python modules. Numbered notebooks import
+them for interactive debugging so execution order cannot change the CLI logic.
+SWE-bench IDs can refer to PRs. Conservatively exclude same-repository matches
+on either instance ID or whitespace-normalized issue text. Count their union
+once. The audit found 14 ID matches including all 11 text matches.
+
+For Step 5.3, exclude all 11 Loc-Bench repositories shared with SWE-bench
+from both training and validation. Keep Loc-Bench intact for reporting.
+This reduces the candidate pool from 18,994 after instance filtering to
+7,145 across 24 repositories. The smaller pool still allows planning for
+the 500-instance pilot while testing transfer to unseen repositories.
+Reserve whole validation repositories and recheck capacity after snapshot
+and patch checks before scaling toward 3,000 training instances.
