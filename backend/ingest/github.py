@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import time
 from typing import Any
+from urllib.parse import urlencode
 
 from dotenv import load_dotenv
 
@@ -119,3 +120,25 @@ class GitHubClient:
             if 'rel="next"' not in links:
                 return
             page += 1
+
+    def unlinked_issues(self, full_name: str) -> dict[int, str]:
+        """Only trust explicit search matches, never absence from a result page."""
+        matches: dict[int, str] = {}
+        # GitHub Search exposes at most 1,000 matches per query.
+        for page in range(1, 11):
+            params = urlencode({
+                "q": f"repo:{full_name} is:issue is:open -linked:pr",
+                "per_page": 100, "page": page, "sort": "updated", "order": "desc",
+            })
+            data, links = self._get(f"/search/issues?{params}")
+            if (not isinstance(data, dict) or data.get("incomplete_results") is not False
+                    or not isinstance(data.get("items"), list)):
+                raise GitHubError("GitHub could not complete the PR check.")
+            for item in data["items"]:
+                if (not isinstance(item, dict) or not isinstance(item.get("id"), int)
+                        or not isinstance(item.get("updated_at"), str)):
+                    raise GitHubError("Invalid GitHub search result.")
+                matches[item["id"]] = item["updated_at"]
+            if 'rel="next"' not in links:
+                break
+        return matches

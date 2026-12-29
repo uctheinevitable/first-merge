@@ -48,6 +48,11 @@ CLOSE_MISSING = """
       AND NOT (github_id = ANY(%s::bigint[]))
 """
 
+MARK_UNLINKED = """
+    UPDATE issues SET pr_links_checked_at = statement_timestamp()
+    WHERE repository_id = %s AND github_id = ANY(%s::bigint[])
+"""
+
 MARK_SYNCED = """
     UPDATE repositories SET issues_synced_at = statement_timestamp()
     WHERE github_id = %s

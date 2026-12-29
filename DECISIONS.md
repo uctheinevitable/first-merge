@@ -20,3 +20,11 @@ snapshot in one transaction. This infers board membership, not a GitHub closure 
 The single-process local server runs one import at a time with FastAPI background
 tasks. HTMX polls an in-memory job ID. Restarting loses live status, while completed
 imports remain in PostgreSQL. Block local deletion during an import.
+
+## Step 2.5 — Issue board and PR evidence
+
+The board reads PostgreSQL only. Real issues open on GitHub until briefs are available.
+During import, GitHub Search `-linked:pr` provides evidence of no closing reference
+for matching issue IDs and update times. This can exclude issues with closed links.
+Only fresh matches without a known open PR pass the filter. Missing, stale or
+incomplete evidence stays unverified. Search failure does not block issue import.

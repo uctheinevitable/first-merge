@@ -11,6 +11,7 @@
   {% elif job and job.result %}
   {% include 'index_summary.html' %}
   <p>{{ job.name }} · {{ job.result.open_issues }} open issues · {{ 'Loaded from cache' if job.result.cache_hit else 'Imported from GitHub' }}</p>
+  {% if job.result.check_failed %}<p class="warning">PR check unavailable. Refresh after 15 minutes to retry.</p>{% endif %}
   {% endif %}
   <button class="primary" type="submit">{{ 'Retry' if error else 'Add repository' }}</button><small class="pending">Checking URL…</small>
 {% endif %}

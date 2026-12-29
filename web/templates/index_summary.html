@@ -2,7 +2,7 @@
   <h2>Local index</h2>
   {% if summary_error %}<p class="warning" role="alert">{{ summary_error }}</p>{% endif %}
   {% for id, name, count in repositories %}
-  <a href="https://github.com/{{ name }}/issues">{{ name|replace('/', ' / ') }}</a>
+  <a href="/?repo={{ name|urlencode }}">{{ name|replace('/', ' / ') }}</a>
   <p>{{ count }} open issue{{ '' if count == 1 else 's' }} · Local copy</p>
   <div class="separated">
     <button class="danger" hx-post="/repositories/{{ id }}/remove" hx-target="#index-summary"

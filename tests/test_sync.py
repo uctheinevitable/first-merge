@@ -11,7 +11,7 @@ from backend.ingest.github import GitHubClient, RateLimited, Record
 from backend.ingest.sync import SyncResult, sync_issues
 from database.connection import connect
 from database.migrate import migrate
-from database.queries import repositories
+from database.queries import board, repositories
 
 
 @pytest.fixture
@@ -36,6 +36,7 @@ ISSUE = {
 def source(*items: Record) -> Mock:
     client = Mock(spec=GitHubClient)
     client.repository_issues.return_value = (REPO, iter(items))
+    client.unlinked_issues.return_value = {}
     return client
 
 
@@ -98,7 +99,7 @@ def test_repository_summary_and_removal(db: psycopg.Connection, monkeypatch: pyt
     stages: list[str] = []
     sync_issues(db, "demo/project", client=source(ISSUE), progress=stages.append)
     assert stages == ["Checking local cache", "Checking public repository",
-                      "Downloading open issues", "Saving issues locally"]
+                      "Downloading open issues", "Checking pull request links", "Saving issues locally"]
     stages.clear()
     sync_issues(db, "demo/project", client=source(), progress=stages.append)
     assert stages == ["Checking local cache"]
@@ -107,3 +108,56 @@ def test_repository_summary_and_removal(db: psycopg.Connection, monkeypatch: pyt
     repositories.remove_local(42)
     assert repositories.summaries() == [(43, "demo/empty", 0)]
     assert db.execute("SELECT count(*) FROM issues").fetchone() == (0,)
+
+
+def test_board_search_filters_and_order(db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(board, "connect", lambda: nullcontext(db))
+    sync_issues(db, "demo/project", client=source(
+        dict(ISSUE, title="Alpha", labels=[{"name": "bug"}, {"name": "Good First Issue"}]),
+        dict(ISSUE, id=102, number=8, title="Zebra 100%", labels=[], assignees=[]),
+        dict(ISSUE, id=103, number=9),
+    ))
+    db.execute("UPDATE issues SET state = 'closed' WHERE number = 9")
+    db.execute("UPDATE issues SET updated_at = now() - interval '169 hours' WHERE number = 7")
+    db.execute("UPDATE issues SET updated_at = now() WHERE number = 8")
+    other = source()
+    other.repository_issues.return_value = (
+        {"id": 43, "full_name": "demo/other"}, iter([dict(ISSUE, id=104)]),
+    )
+    sync_issues(db, "demo/other", client=other)
+
+    def numbers(q: str = "", beginner: bool = False, free: bool = False,
+                recent: bool = False, sort: str = "active", repo: str = "DEMO/project") -> list[int]:
+        return [i.number for i in board.open_issues(q, beginner, free, recent, sort, repo)]
+
+    assert numbers() == [8, 7]
+    assert numbers(sort="title") == [7, 8]
+    assert numbers("#7", repo="") == [7, 7]
+    assert numbers("7") == numbers("first", beginner=True) == [7]
+    assert numbers("ZEBRA") == numbers("%") == numbers(free=True) == [8]
+    assert numbers(recent=True) == [8]
+    assert numbers(beginner=True, recent=True) == []
+
+
+def test_board_pr_evidence(db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(board, "connect", lambda: nullcontext(db))
+    client = source(ISSUE, dict(ISSUE, id=102, number=8))
+    client.unlinked_issues.return_value = {101: ISSUE["updated_at"], 102: ISSUE["created_at"]}
+    sync_issues(db, "demo/project", client=client)
+
+    def statuses() -> dict[int, bool | None]:
+        return {i.number: i.linked for i in board.open_issues("", False, False, False, "active", "")}
+
+    assert statuses() == {7: False, 8: None}
+    db.execute("UPDATE issues SET pr_links_checked_at = now() - interval '16 minutes'")
+    assert statuses()[7] is None
+    db.execute("INSERT INTO pull_requests VALUES (201, 42, 10, 'open', now())")
+    db.execute("INSERT INTO issue_pr_links VALUES (101, 201)")
+    assert statuses()[7] is True
+
+
+def test_search_limit_preserves_issues(db: psycopg.Connection) -> None:
+    client = source(ISSUE)
+    client.unlinked_issues.side_effect = RateLimited(600)
+    assert sync_issues(db, "demo/project", client=client) == SyncResult(1, False, True)
+    assert db.execute("SELECT pr_links_checked_at FROM issues").fetchall() == [(None,)]

@@ -7,12 +7,14 @@ from unittest.mock import MagicMock, Mock
 from urllib.parse import urlsplit
 
 import pytest
+import psycopg
 
 from backend.main import app
 from backend.api import repositories
 from backend.ingest import jobs
 from backend.ingest.github import GitHubError
 from backend.ingest.sync import SyncResult
+from database.queries import board
 
 STATIC = Path(__file__).resolve().parents[1] / "web/static"
 
@@ -40,6 +42,18 @@ def fetch(url: str, target: str = "", method: str = "GET", status: int = 200,
     return b"".join(m.get("body", b"") for m in messages).decode()
 
 
+@pytest.fixture(autouse=True)
+def board_rows(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    # Sample data. UI tests never open the development database.
+    query = Mock(return_value=[
+        board.BoardIssue("demo/one", 248, "Fix <script>", ["a&b"], False, 1, False),
+        board.BoardIssue("demo/two", 248, "Second", [], False, 0, None),
+        board.BoardIssue("demo/one", 243, "Third", [], True, 3, True),
+    ])
+    monkeypatch.setattr(board, "open_issues", query)
+    return query
+
+
 @pytest.fixture
 def local_index(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(repositories, "imports", jobs.Imports())
@@ -57,7 +71,9 @@ def local_index(monkeypatch: pytest.MonkeyPatch) -> Mock:
 ])
 def test_page(url: str, local_index: Mock) -> None:
     html = fetch(url)
-    if url == "/repositories":
+    if url == "/":
+        assert "Sample data" not in html and "All repositories" in html
+    elif url == "/repositories":
         assert "Sample data" not in html and 'hx-post="/repositories"' in html
     else:
         assert "Sample data" in html
@@ -66,12 +82,33 @@ def test_page(url: str, local_index: Mock) -> None:
         assert token in html
 
 
-def test_filters_and_escaping() -> None:
+def test_filters_and_escaping(board_rows: Mock) -> None:
     html = fetch("/?beginner=true&clear=true&free=true&recent=true", "results")
-    assert "#248" in html and all(f"#{i}" not in html for i in [237, 243, 221])
+    board_rows.assert_called_once_with("", True, True, True, "active", "")
+    assert "demo/one#248" in html and "demo/two" not in html and "#243" not in html
+    assert "1 hidden" in html and "&lt;script&gt;" in html and "a&amp;b" in html
     assert "<html" not in html
+    board_rows.return_value = []
     html = fetch("/?q=%3Cscript%3E")
     assert "No matching issues" in html and "&lt;script&gt;" in html
+
+
+def test_repository_board_links(board_rows: Mock) -> None:
+    html = fetch("/")
+    for repo in ["demo/one", "demo/two"]:
+        assert f'href="https://github.com/{repo}/issues/248"' in html
+    assert 'href="/issues/248"' not in html and "PR status unverified" in html
+    scoped = fetch("/?repo=demo%2Fone&sort=title")
+    board_rows.assert_called_with("", False, False, False, "title", "demo/one")
+    assert 'name="repo" value="demo/one"' in scoped
+
+
+def test_board_empty_and_unavailable(board_rows: Mock) -> None:
+    board_rows.return_value = []
+    assert "Add or refresh a repository" in fetch("/")
+    board_rows.side_effect = psycopg.OperationalError("private details")
+    html = fetch("/", "results", status=503)
+    assert "Check PostgreSQL" in html and "private details" not in html
 
 
 def test_issue_fragments() -> None:

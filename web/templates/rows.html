@@ -1,16 +1,25 @@
+{% if unavailable %}
+<div class="card" role="alert">Cannot load issues. Check PostgreSQL and reload this page.</div>
+{% else %}
 <div class="between"><h2>{{ rows|length }} open issue{{ '' if rows|length == 1 else 's' }}</h2>{% if filtering %}<a href="/">Reset</a>{% endif %}</div>
+{% if unknown %}<p>{{ unknown }} hidden because PR status is unverified. <a href="/repositories">Refresh repositories</a> or turn off the PR filter.</p>{% endif %}
 <div class="loadable">
 <div class="skeleton" aria-hidden="true">{% for i in rows or [1] %}<div class="ghost"></div>{% endfor %}</div>
 <div class="card list actual">
 {% for issue in rows %}
+{% set url = 'https://github.com/' ~ issue.repository ~ '/issues/' ~ issue.number %}
 <article class="issue-row">
   <div class="stack issue-copy">
-    <h3><a href="/issues/{{ issue.number }}">{{ issue.title }}</a></h3>
-    <div class="meta"><code>#{{ issue.number }}</code><span class="badge">{{ issue.label }}</span><span>{{ issue.days }} day{{ '' if issue.days == 1 else 's' }} ago</span></div>
-    {% if issue.assigned or issue.linked %}<p class="warning">Someone is already working on this{% if issue.linked %} · Open PR linked{% endif %}</p>
-    {% else %}<p>Unassigned · No linked open PR</p>{% endif %}
+    <h3><a href="{{ url }}">{{ issue.title }}</a></h3>
+    <div class="meta"><code>{{ issue.repository }}#{{ issue.number }}</code>
+      {% for label in issue.labels %}<span class="badge">{{ label }}</span>{% endfor %}
+      <span>{% if issue.days %}{{ issue.days }} day{{ '' if issue.days == 1 else 's' }} ago{% else %}Last 24 hours{% endif %}</span></div>
+    <p{% if issue.assigned or issue.linked %} class="warning"{% endif %}>{{ 'Assigned' if issue.assigned else 'Unassigned' }} ·
+      {% if issue.linked is none %}PR status unverified{% elif issue.linked %}Open PR linked{% else %}No linked open PR{% endif %}</p>
   </div>
-  <a class="button" href="/issues/{{ issue.number }}" aria-label="Open brief for issue {{ issue.number }}">Open brief</a>
+  <a class="button" href="{{ url }}" aria-label="Open {{ issue.repository }} issue {{ issue.number }} on GitHub">Open issue</a>
 </article>
-{% else %}<article><h3>No matching issues</h3><p>No open issues match these criteria. Try a shorter search or turn off a filter.</p></article>{% endfor %}
+{% else %}<article>{% if filtering %}<h3>No matching issues</h3><p>Try a shorter search or reset the filters.</p>
+{% else %}<h3>No open issues</h3><p><a href="/repositories">Add or refresh a repository</a> to load open issues.</p>{% endif %}</article>{% endfor %}
 </div></div>
+{% endif %}

@@ -94,3 +94,22 @@ def test_timeout_closes_connection(http: Mock) -> None:
     with pytest.raises(github.GitHubError):
         github.GitHubClient().repository("demo/repo")
     http.close.assert_called_once()
+
+
+def test_unlinked_search_pages(http: Mock) -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    http.getresponse.side_effect = [
+        reply({"incomplete_results": False, "items": []}, Link='<next>; rel="next"'),
+        reply({"incomplete_results": False, "items": [{"id": 7, "updated_at": "2026-01-02T00:00:00Z"}]}),
+    ]
+    assert github.GitHubClient().unlinked_issues("demo/repo") == {7: "2026-01-02T00:00:00Z"}
+    params = parse_qs(urlsplit(http.request.call_args.args[1]).query)
+    assert params["q"] == ["repo:demo/repo is:issue is:open -linked:pr"]
+    assert params["page"] == ["2"]
+
+
+def test_incomplete_search_is_not_evidence(http: Mock) -> None:
+    http.getresponse.return_value = reply({"incomplete_results": True, "items": []})
+    with pytest.raises(github.GitHubError):
+        github.GitHubClient().unlinked_issues("demo/repo")

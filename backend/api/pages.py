@@ -1,13 +1,15 @@
-"""Render full pages and small HTMX responses for the sample shell."""
+"""Render full pages and small HTMX responses."""
 
 from pathlib import Path
 
+import psycopg
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.responses import Response
 from fastapi.templating import Jinja2Templates
 
 from backend.api.samples import ISSUES, STATES, Issue
+from database.queries import board as board_query
 
 WEB = Path(__file__).resolve().parents[2] / "web"
 templates = Jinja2Templates(directory=WEB / "templates")
@@ -39,19 +41,21 @@ def find_issue(number: int) -> Issue:
 
 @router.get("/")
 def board(request: Request, q: str = "", beginner: bool = False, free: bool = False,
-          clear: bool = False, recent: bool = False, sort: str = "active") -> HTMLResponse:
-    rows = [
-        i for i in ISSUES
-        if q.strip().casefold() in f"#{i.number} {i.title} {i.label}".casefold()
-        and (not beginner or i.label == "good first issue")
-        and (not free or not i.assigned)
-        and (not clear or not i.linked)
-        and (not recent or i.days <= 7)
-    ]
-    rows.sort(key=lambda i: i.title if sort == "title" else i.days)
+          clear: bool = False, recent: bool = False, sort: str = "active",
+          repo: str = "") -> HTMLResponse:
     partial = request.headers.get("HX-Target") == "results"
-    return render(request, "rows" if partial else "board", rows=rows,
-                  filtering=bool(q.strip() or beginner or free or clear or recent))
+    page = "rows" if partial else "board"
+    try:
+        rows = board_query.open_issues(q.strip(), beginner, free, recent, sort, repo)
+    except psycopg.Error:
+        response = render(request, page, rows=[], repo=repo, unavailable=True)
+        response.status_code = 503
+        return response
+    unknown = sum(issue.linked is None for issue in rows) if clear else 0
+    if clear:
+        rows = [issue for issue in rows if issue.linked is False]
+    return render(request, page, rows=rows, repo=repo, unknown=unknown,
+                  filtering=bool(repo or q.strip() or beginner or free or clear or recent))
 
 
 @router.get("/issues/{number}")

@@ -14,6 +14,7 @@ from database.queries import issues as sql
 class SyncResult:
     open_issues: int
     cache_hit: bool
+    check_failed: bool = False
 
 
 def _issue_row(repo_id: int, item: Record) -> tuple:
@@ -42,7 +43,8 @@ def sync_issues(
     # Finish pagination before opening the write transaction, including retries.
     if progress:
         progress("Checking public repository")
-    repo, items = (client or GitHubClient()).repository_issues(full_name)
+    github = client or GitHubClient()
+    repo, items = github.repository_issues(full_name)
     if progress:
         progress("Downloading open issues")
     try:
@@ -52,6 +54,21 @@ def sync_issues(
     except (KeyError, TypeError, ValueError):
         raise GitHubError("Incomplete GitHub repository or issue data.") from None
 
+    checked: list[int] = []
+    check_failed = False
+    if rows:
+        if progress:
+            progress("Checking pull request links")
+        try:
+            matches = github.unlinked_issues(full_name)
+            # Search can lag behind the issues API. Require the same revision.
+            checked = [
+                issue_id for issue_id, row in rows.items()
+                if issue_id in matches and datetime.fromisoformat(matches[issue_id]) == row[-1]
+            ]
+        except (GitHubError, ValueError):
+            # An unavailable optional filter must not discard the open issue list.
+            check_failed = True
     if progress:
         progress("Saving issues locally")
     with conn.transaction():
@@ -65,5 +82,7 @@ def sync_issues(
             if rows:
                 cursor.executemany(sql.UPSERT_ISSUE, rows.values())
         conn.execute(sql.CLOSE_MISSING, (repo_id, list(rows)))
+        if checked:
+            conn.execute(sql.MARK_UNLINKED, (repo_id, checked))
         conn.execute(sql.MARK_SYNCED, (repo_id,))
-    return SyncResult(len(rows), cache_hit=False)
+    return SyncResult(len(rows), cache_hit=False, check_failed=check_failed)
