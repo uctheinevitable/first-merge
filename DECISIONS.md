@@ -140,3 +140,12 @@ when more than five files changed. Report this limitation alongside recall.
 Keep empty rankings as misses and no-target issues as explicit exclusions.
 Use the full supplied file ranking for MRR and only the original first 50
 chunks for candidate recall. Use inclusive percentiles for small samples.
+
+## Step 5.6 — Evaluation history
+
+Use relational columns for run identity, outcomes and raw metric counts.
+Use JSONB for method-specific settings and hardware. Store chunk ranks and
+citations for candidate and final stages independently of the live index.
+This duplicates some metadata but keeps old runs inspectable after cleanup.
+Save each issue and both rankings atomically. Failed requests and no-target
+exclusions have no scores. A measured miss contributes zero hits.

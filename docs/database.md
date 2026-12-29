@@ -1,0 +1,44 @@
+## Database
+
+- PostgreSQL holds structured data and app state; Qdrant holds code, doc and issue vectors (separate collections); `bm25s` holds the keyword index; MLflow tracks experiments; the file system holds snapshots, weights and caches (all git-ignored).
+- `psycopg` 3, parameterised plain SQL, no ORM. Numbered `.sql` migrations applied once by a small runner. Tests use `firstmerge_test`.
+- Teach PostgreSQL along the way: note SQL Server differences in one line.
+- One stable chunk ID across PostgreSQL, Qdrant and BM25: a UUIDv5 from repository, path, symbol, line range and content hash. Qdrant accepts only UUIDs or unsigned integers as IDs.
+- Qdrant local mode allows one process and may slow down on large collections. Report warnings. Evaluation can use exact in-memory search from the embedding cache.
+- Create tables only when a step needs them:
+
+| Area | Tables |
+|---|---|
+| Repositories | `repositories`, `repository_snapshots`, `files` |
+| Code | `chunks`, `documentation_sections` |
+| GitHub | `issues`, `pull_requests`, `issue_pr_links` |
+| Contribution | `contributions`, `contribution_history`, `briefs` |
+| Evaluation | `evaluation_runs`, `evaluation_results`, `retrieval_predictions` |
+| Operations | `llm_calls`, `model_pricing`, `indexing_jobs` |
+
+## Evaluation storage
+
+Migration 003 stores one run per method and sample. Record the dataset revision,
+manifest SHA-256, seed and hardware. Include chunker version, retrieval depth,
+model revisions and checkpoint when applicable in the settings JSON object.
+Keep credentials, issue text and patch content out of run metadata.
+
+Use `database/queries/evaluation.py` to write one outcome per instance. Pass
+distinct original target paths and ranked chunks in best-first order. Keep both
+candidate and final lists, even when BM25 uses the same order for each.
+Use a short transaction per issue and commit before processing the next one.
+If an outer transaction exists, the helper's transaction is a savepoint.
+
+A completed run accounts for the expected number of instances. Report errors
+and no-target exclusions separately. Recompute summary metrics from scored
+counts and timings rather than averaging rounded percentages. Historical
+predictions retain their own citation coordinates after snapshot cleanup.
+
+Keep historical indexing isolated from live snapshot selection. The live
+brief uses the newest indexed snapshot, which could otherwise be a pre-fix commit.
+
+## Indexing cost
+
+- Cache by content at three levels: file hash → AST chunks (plus chunker version) → embedding (plus model revision).
+- Training negatives come from BM25, so training snapshots need no dense embeddings.
+- **Before any bulk job, index one repository** and record files, chunks, time and disk use. Estimate the total and check free space.
