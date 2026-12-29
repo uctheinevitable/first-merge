@@ -1,11 +1,11 @@
 {% extends 'base.html' %}
 {% block title %}Repositories{% endblock %}
-{% block context %}{% endblock %}
+{% block context %}<span class="badge">Local index</span>{% endblock %}
 {% block body %}<div class="split">
 <section class="card stack"><h2>Add repository</h2>
-<p>Try the fictional URL below. This preview simulates indexing without fetching files.</p>
-<form class="stack" novalidate hx-get="/preview/index" hx-target="#job" hx-disabled-elt="find button" hx-disinherit="hx-disabled-elt">
-<label class="stack tight">Public GitHub URL<input aria-describedby="job" type="url" required name="url" value="https://github.com/brook/streamkit"></label>
-<div id="job" role="status"><button class="primary">Add repository</button><small class="pending">Checking URL…</small></div>
+<p>Import open issues from a public GitHub repository. Submit the same URL to refresh its local copy.</p>
+<form class="stack" method="post" action="/repositories" novalidate hx-post="/repositories" hx-target="#job" hx-disabled-elt="find button" hx-disinherit="hx-disabled-elt">
+<label class="stack tight">Public GitHub URL<input aria-describedby="job" type="url" required name="url" placeholder="https://github.com/pallets/flask" value="{% if job %}https://github.com/{{ job.name }}{% endif %}"></label>
+<div id="job" role="status">{% include 'import_status.html' %}</div>
 </form></section>
 {% include 'index_summary.html' %}</div>{% endblock %}

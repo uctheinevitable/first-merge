@@ -2,8 +2,6 @@
 {% block title %}Issue board{% endblock %}
 {% block action %}<a class="primary button" href="/repositories">Add repository</a>{% endblock %}
 {% block body %}
-{% if removed %}<div class="card"><h2>No repository indexed</h2><p>The sample index was removed from this session. Add the repository to see issues.</p><a href="/repositories">Restore the sample index</a></div>
-{% else %}
 {% set params = request.query_params %}
 <form id="filters" class="board" action="/" hx-get="/" hx-target="#results" hx-trigger="submit, change from:select, change from:input[type=checkbox][name]" hx-push-url="true" hx-sync="this:replace" hx-disabled-elt="find button">
   <aside class="card stack">
@@ -26,4 +24,4 @@
     <div id="results" aria-live="polite">{% include 'rows.html' %}</div>
   </section>
 </form>
-{% endif %}{% endblock %}
+{% endblock %}

@@ -1,7 +1,6 @@
 """Render full pages and small HTMX responses for the sample shell."""
 
 from pathlib import Path
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -52,8 +51,7 @@ def board(request: Request, q: str = "", beginner: bool = False, free: bool = Fa
     rows.sort(key=lambda i: i.title if sort == "title" else i.days)
     partial = request.headers.get("HX-Target") == "results"
     return render(request, "rows" if partial else "board", rows=rows,
-                  filtering=bool(q.strip() or beginner or free or clear or recent),
-                  removed=request.cookies.get("removed") == "1")
+                  filtering=bool(q.strip() or beginner or free or clear or recent))
 
 
 @router.get("/issues/{number}")
@@ -64,38 +62,18 @@ def brief(request: Request, number: int, question: str = "") -> HTMLResponse:
     return render(request, page, item=item, question=question)
 
 
-@router.get("/repositories")
-def repositories(request: Request) -> HTMLResponse:
-    return render(request, "repositories", removed=request.cookies.get("removed") == "1")
-
-
-@router.post("/repositories/remove")
-def remove(request: Request) -> Response:
-    response = (render(request, "index_summary", removed=True)
-                if request.headers.get("HX-Request") == "true"
-                else RedirectResponse("/repositories", status_code=303))
-    response.set_cookie("removed", "1", httponly=True, samesite="strict")
-    return response
-
-
-@router.get("/preview/{kind}")
-def preview(request: Request, kind: Literal["index", "analyse"], number: int = 248,
-            stage: int = 0, url: str = "", fail: bool = False) -> HTMLResponse:
+@router.get("/preview/analyse")
+def preview(request: Request, number: int = 248,
+            stage: int = 0, fail: bool = False) -> HTMLResponse:
     item = find_issue(number)
-    stages = (("Read snapshot", "Split functions", "Build search index") if kind == "index"
-              else ("Read issue", "Rank files", "Match tests"))
+    stages = ("Read issue", "Rank files", "Match tests")
     if not 0 <= stage <= len(stages):
         raise HTTPException(404)
-    invalid = kind == "index" and not stage and url.rstrip("/") != "https://github.com/brook/streamkit"
-    response = render(request, "progress", kind=kind, item=item, stages=stages,
-                      stage=stage, invalid=invalid, failed=fail and stage == 1, fail=fail)
-    if invalid:
-        response.status_code = 422
-    elif fail and stage == 1:
+    response = render(request, "progress", item=item, stages=stages,
+                      stage=stage, failed=fail and stage == 1, fail=fail)
+    if fail and stage == 1:
         response.status_code = 503
     response.headers["Cache-Control"] = "no-store"
-    if kind == "index" and stage == len(stages):
-        response.delete_cookie("removed")
     return response
 
 

@@ -1,5 +1,6 @@
 """Refresh a public repository's open issues without publishing partial pages."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -28,15 +29,22 @@ def _issue_row(repo_id: int, item: Record) -> tuple:
 
 
 def sync_issues(
-    conn: psycopg.Connection, full_name: str, *, client: GitHubClient | None = None
+    conn: psycopg.Connection, full_name: str, *, client: GitHubClient | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> SyncResult:
+    if progress:
+        progress("Checking local cache")
     with conn.transaction():
         count = sql.fresh_count(conn, full_name)
         if count is not None:
             return SyncResult(count, cache_hit=True)
 
     # Finish pagination before opening the write transaction, including retries.
+    if progress:
+        progress("Checking public repository")
     repo, items = (client or GitHubClient()).repository_issues(full_name)
+    if progress:
+        progress("Downloading open issues")
     try:
         repo_id = repo["id"]
         name = repo["full_name"]
@@ -44,6 +52,8 @@ def sync_issues(
     except (KeyError, TypeError, ValueError):
         raise GitHubError("Incomplete GitHub repository or issue data.") from None
 
+    if progress:
+        progress("Saving issues locally")
     with conn.transaction():
         # The upsert locks this repository until commit. Another refresh may
         # have finished while we were downloading the pages.

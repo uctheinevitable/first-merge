@@ -1,6 +1,7 @@
 """Sample data. Each test uses a temporary schema rolled back at exit."""
 
 from collections.abc import Iterator
+from contextlib import nullcontext
 from unittest.mock import Mock
 
 import psycopg
@@ -10,6 +11,7 @@ from backend.ingest.github import GitHubClient, RateLimited, Record
 from backend.ingest.sync import SyncResult, sync_issues
 from database.connection import connect
 from database.migrate import migrate
+from database.queries import repositories
 
 
 @pytest.fixture
@@ -88,4 +90,20 @@ def test_failed_write_rolls_back_entire_refresh(db: psycopg.Connection) -> None:
     with pytest.raises(psycopg.errors.CheckViolation):
         sync_issues(db, "demo/project", client=client)
     assert db.execute("SELECT count(*) FROM repositories").fetchone() == (0,)
+    assert db.execute("SELECT count(*) FROM issues").fetchone() == (0,)
+
+
+def test_repository_summary_and_removal(db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(repositories, "connect", lambda: nullcontext(db))
+    stages: list[str] = []
+    sync_issues(db, "demo/project", client=source(ISSUE), progress=stages.append)
+    assert stages == ["Checking local cache", "Checking public repository",
+                      "Downloading open issues", "Saving issues locally"]
+    stages.clear()
+    sync_issues(db, "demo/project", client=source(), progress=stages.append)
+    assert stages == ["Checking local cache"]
+    db.execute("INSERT INTO repositories (github_id, full_name) VALUES (43, 'demo/empty')")
+    assert repositories.summaries() == [(43, "demo/empty", 0), (42, "demo/project", 1)]
+    repositories.remove_local(42)
+    assert repositories.summaries() == [(43, "demo/empty", 0)]
     assert db.execute("SELECT count(*) FROM issues").fetchone() == (0,)

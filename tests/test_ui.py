@@ -2,16 +2,23 @@
 
 import asyncio
 from pathlib import Path
+import re
+from unittest.mock import MagicMock, Mock
 from urllib.parse import urlsplit
 
 import pytest
 
 from backend.main import app
+from backend.api import repositories
+from backend.ingest import jobs
+from backend.ingest.github import GitHubError
+from backend.ingest.sync import SyncResult
 
 STATIC = Path(__file__).resolve().parents[1] / "web/static"
 
 
-def fetch(url: str, target: str = "", method: str = "GET", status: int = 200) -> str:
+def fetch(url: str, target: str = "", method: str = "GET", status: int = 200,
+          body: bytes = b"") -> str:
     parts = urlsplit(url)
     messages: list[dict] = []
 
@@ -19,7 +26,7 @@ def fetch(url: str, target: str = "", method: str = "GET", status: int = 200) ->
         messages.append(message)
 
     async def receive() -> dict:
-        return {"type": "http.request", "body": b""}
+        return {"type": "http.request", "body": body}
 
     scope = {
         "type": "http", "http_version": "1.1", "scheme": "http",
@@ -33,13 +40,27 @@ def fetch(url: str, target: str = "", method: str = "GET", status: int = 200) ->
     return b"".join(m.get("body", b"") for m in messages).decode()
 
 
+@pytest.fixture
+def local_index(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    monkeypatch.setattr(repositories, "imports", jobs.Imports())
+    monkeypatch.setattr(repositories, "summaries", lambda: [])
+    monkeypatch.setattr(jobs, "connect", MagicMock())
+    monkeypatch.setattr(jobs, "remove_local", Mock())
+    sync = Mock(return_value=SyncResult(3, False))
+    monkeypatch.setattr(jobs, "sync_issues", sync)
+    return sync
+
+
 @pytest.mark.parametrize("url", [
     "/", "/repositories", "/issues/248", "/issues/243", "/issues/237",
     "/issues/221", "/contributions", "/evaluation", "/styleguide",
 ])
-def test_page(url: str) -> None:
+def test_page(url: str, local_index: Mock) -> None:
     html = fetch(url)
-    assert "Sample data" in html
+    if url == "/repositories":
+        assert "Sample data" not in html and 'hx-post="/repositories"' in html
+    else:
+        assert "Sample data" in html
     for token in ("og:image", "twitter:card", "theme-color", "mark.svg", "app.css",
                   "htmx-2.0.4.min.js", 'id="theme"', "app.js"):
         assert token in html
@@ -60,12 +81,9 @@ def test_issue_fragments() -> None:
 
 
 def test_preview() -> None:
-    assert "Enter https://github.com/brook/streamkit" in fetch("/preview/index?url=invalid", status=422)
-    assert "Read snapshot" in fetch("/preview/index?url=https://github.com/brook/streamkit")
     assert "Retry" in fetch("/preview/analyse?stage=1&fail=true", status=503)
     assert "View patch trail" in fetch("/preview/analyse?stage=3")
     fetch("/contributions/248/2", method="POST", status=303)
-    fetch("/repositories/remove", method="POST", status=303)
 
 
 def test_local_assets() -> None:
@@ -97,10 +115,48 @@ def test_single_card_update() -> None:
     assert "issue-243" not in html and "<html" not in html
 
 
-def test_index_fragments() -> None:
+def test_index_fragments(local_index: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "responseHandling" in fetch("/repositories")
-    assert "No repositories" in fetch("/repositories/remove", "index-summary", "POST")
-    assert "hx-swap-oob" in fetch("/preview/index?stage=3", "job")
+    html = fetch("/repositories", "job", "POST",
+                 body=b"url=https%3A%2F%2Fgithub.com%2Fdemo%2Fproject%2F")
+    assert "Connecting to PostgreSQL" in html
+    assert local_index.call_args.args[1] == "demo/project"
+    monkeypatch.setattr(repositories, "summaries", lambda: [(42, "demo/project", 3)])
+    poll = re.search(r'hx-get="(/repositories/jobs/[a-f0-9]+)"', html)
+    assert poll
+    done = fetch(poll[1], "job")
+    assert "Imported from GitHub" in done and "3 open issues" in done
+    assert "hx-swap-oob" in done and "hx-confirm" in done
+    assert "/repositories/42/remove" in done and "hx-trigger" not in done
+
+
+def test_repository_validation(local_index: Mock) -> None:
+    for url in ("https://github.com.evil/demo/repo", "https://github.com/demo/repo/tree/main",
+                "http://github.com/demo/repo", "https://github.com/demo/.."):
+        html = fetch("/repositories", "job", "POST", 422, f"url={url}".encode())
+        assert "Enter a public repository URL" in html
+    local_index.assert_not_called()
+
+
+def test_retry_and_cache_hit(local_index: Mock) -> None:
+    local_index.side_effect = [GitHubError("Unavailable"), SyncResult(0, True)]
+    for message in ("Retry", "Loaded from cache"):
+        html = fetch("/repositories", "job", "POST", body=b"url=https://github.com/demo/repo")
+        poll = re.search(r'hx-get="(/repositories/jobs/[a-f0-9]+)"', html)
+        assert poll and message in fetch(poll[1], "job")
+    assert "Retry" in fetch("/repositories/jobs/expired", "job")
+
+
+def test_active_import_and_local_removal(local_index: Mock) -> None:
+    fetch("/repositories/42/remove", method="POST", status=403)
+    assert "No repositories" in fetch("/repositories/42/remove", "index-summary", "POST")
+    jobs.remove_local.assert_called_once_with(42)
+    job = repositories.imports.start("demo/repo")
+    assert job and job.key in fetch("/repositories")
+    fetch("/repositories", "job", "POST", 409, b"url=https://github.com/demo/repo")
+    assert "Wait for the import" in fetch("/repositories/42/remove", "index-summary", "POST")
+    jobs.remove_local.assert_called_once()
+    local_index.assert_not_called()
 
 
 def test_empty_evaluation() -> None:

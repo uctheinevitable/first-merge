@@ -1,14 +1,16 @@
 <section id="index-summary" class="card stack" {% if restored|default(false) %}hx-swap-oob="outerHTML"{% endif %}>
   <h2>Local index</h2>
-  {% if removed %}
-  <p>No repositories left in this session. Use Add repository to restore the sample issues.</p>
-  {% else %}
-  <a href="/">brook / streamkit</a><p>Python · Sample snapshot <code>7cb92ae</code></p>
+  {% if summary_error %}<p class="warning" role="alert">{{ summary_error }}</p>{% endif %}
+  {% for id, name, count in repositories %}
+  <a href="https://github.com/{{ name }}/issues">{{ name|replace('/', ' / ') }}</a>
+  <p>{{ count }} open issue{{ '' if count == 1 else 's' }} · Local copy</p>
   <div class="separated">
-    <button class="danger" hx-post="/repositories/remove" hx-target="#index-summary"
+    <button class="danger" hx-post="/repositories/{{ id }}/remove" hx-target="#index-summary"
             hx-swap="outerHTML" hx-disabled-elt="this"
-            hx-confirm="Delete the index for brook/streamkit from this session?">Delete index</button>
+            hx-confirm="Delete the local index and cached issues for {{ name }}? GitHub is unchanged.">Delete index</button>
     <small class="pending" role="status">Removing index…</small>
   </div>
-  {% endif %}
+  {% else %}
+  {% if not summary_error %}<p>No repositories yet. Add a public GitHub URL to import open issues.</p>{% endif %}
+  {% endfor %}
 </section>

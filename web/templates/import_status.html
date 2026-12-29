@@ -1,0 +1,16 @@
+{% if job and job.running %}
+<div class="stack tight" hx-get="/repositories/jobs/{{ job.key }}" hx-trigger="load delay:700ms" hx-target="#job" hx-params="none">
+  <span>{{ job.name }} · {{ job.stage }}</span>
+  <progress aria-label="{{ job.stage }}"></progress>
+</div>
+{% else %}
+  {% if invalid %}
+  <p role="alert" class="warning">Enter a public repository URL like https://github.com/pallets/flask.</p>
+  {% elif error %}
+  <p role="alert" class="warning">{{ error }}</p>
+  {% elif job and job.result %}
+  {% include 'index_summary.html' %}
+  <p>{{ job.name }} · {{ job.result.open_issues }} open issues · {{ 'Loaded from cache' if job.result.cache_hit else 'Imported from GitHub' }}</p>
+  {% endif %}
+  <button class="primary" type="submit">{{ 'Retry' if error else 'Add repository' }}</button><small class="pending">Checking URL…</small>
+{% endif %}

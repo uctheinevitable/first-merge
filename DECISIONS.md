@@ -14,3 +14,9 @@ Reuse complete snapshots for 15 minutes, including repositories with zero open i
 Buffer one repository in memory to avoid holding a write transaction during GitHub retries.
 After a complete download, mark missing issues closed locally and publish the new
 snapshot in one transaction. This infers board membership, not a GitHub closure time.
+
+## Step 2.4 — Repository progress
+
+The single-process local server runs one import at a time with FastAPI background
+tasks. HTMX polls an in-memory job ID. Restarting loses live status, while completed
+imports remain in PostgreSQL. Block local deletion during an import.
