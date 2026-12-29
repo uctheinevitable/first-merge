@@ -70,3 +70,12 @@ Use UUIDv5 with namespace uuid5(NAMESPACE_URL, "urn:firstmerge:chunk:v1").
 The name is a compact ASCII-escaped JSON array of numeric GitHub repository ID,
 path, symbol or nullable heading, inclusive start and end lines, and SHA-256 of
 UTF-8 chunk text. Excluding the commit keeps unchanged citations stable.
+
+## Step 3.6 — Snapshot transactions
+
+Download before opening the database transaction. Serialize writers on the
+snapshot row and stream one file at a time. Reuse rows with matching file hash
+and chunker version. Replace changed chunks and remove obsolete or unparseable
+paths only within that snapshot. Report skipped sources separately.
+Archive and database failures roll back the whole transaction. Local parse
+caches remain reusable. Indexing leaves the issue sync timestamp untouched.
