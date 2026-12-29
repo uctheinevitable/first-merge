@@ -53,6 +53,11 @@ class GitHubClient:
         if token:
             self._headers["Authorization"] = f"Bearer {token}"
 
+    @property
+    def token_configured(self) -> bool:
+        """Report whether requests carry a token without exposing it or claiming validity."""
+        return "Authorization" in self._headers
+
     def _get(self, path: str) -> tuple[Any, str]:
         attempt = 0
         while True:
@@ -93,15 +98,20 @@ class GitHubClient:
             raise GitHubError("Only public GitHub repositories are supported.")
         return repo
 
-    def snapshot_ref(self, full_name: str) -> tuple[int, str]:
-        """Resolve the public repository's HEAD once, before downloading."""
+    def snapshot_ref(self, full_name: str, *, base_commit: str | None = None) -> tuple[int, str]:
+        """Resolve live HEAD or verify the exact pre-fix commit requested by a benchmark."""
+        if base_commit is not None and not re.fullmatch(r"[0-9a-fA-F]{40}", base_commit):
+            raise GitHubError("A historical snapshot requires a full commit SHA.")
         repo_id = self.repository(full_name).get("id")
         if type(repo_id) is not int or repo_id <= 0:
             raise GitHubError("Invalid GitHub repository ID.")
-        commit, _ = self._get(f"/repos/{full_name}/commits/HEAD")
+        ref = "HEAD" if base_commit is None else base_commit.lower()
+        commit, _ = self._get(f"/repos/{full_name}/commits/{ref}")
         sha = commit.get("sha") if isinstance(commit, dict) else None
         if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
             raise GitHubError("Invalid GitHub commit SHA.")
+        if base_commit is not None and sha != ref:
+            raise GitHubError("GitHub returned a different historical commit.")
         return repo_id, sha
 
     def open_issues(self, full_name: str) -> Iterator[Record]:

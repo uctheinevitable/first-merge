@@ -91,8 +91,15 @@ class Snapshot:
             raise GitHubError("Could not read the snapshot ZIP.") from None
 
 
-def fetch_snapshot(full_name: str, *, root: Path = ROOT) -> Snapshot:
-    repo_id, sha = GitHubClient().snapshot_ref(full_name)
+def fetch_snapshot(
+    full_name: str, *, root: Path = ROOT, base_commit: str | None = None
+) -> Snapshot:
+    """Check public visibility even on cache hits. Never substitute HEAD for a missing commit."""
+    client = GitHubClient()
+    if base_commit is None:
+        repo_id, sha = client.snapshot_ref(full_name)
+    else:
+        repo_id, sha = client.snapshot_ref(full_name, base_commit=base_commit)
     folder = root / str(repo_id)
     target = folder / f"{sha}.zip"
     if target.is_file():
