@@ -29,6 +29,31 @@ def latest_snapshot(
     """, (repository, number)).fetchone()
 
 
+def smallest_search(conn: psycopg.Connection) -> tuple[int, int]:
+    """Choose a small live demo from each repository's latest indexed commit."""
+    row = conn.execute("""
+        WITH latest AS (
+            SELECT DISTINCT ON (repository_id) id, repository_id
+            FROM repository_snapshots
+            ORDER BY repository_id, created_at DESC, id DESC
+        )
+        SELECT s.id, issue.number
+        FROM latest s
+        JOIN files f ON f.snapshot_id = s.id
+        JOIN chunks c ON c.file_id = f.id
+        CROSS JOIN LATERAL (
+            SELECT i.number FROM issues i
+            WHERE i.repository_id = s.repository_id AND i.state = 'open'
+            ORDER BY i.updated_at DESC, i.number DESC LIMIT 1
+        ) issue
+        GROUP BY s.id, issue.number
+        ORDER BY count(*), s.id LIMIT 1
+    """).fetchone()
+    if row is None:
+        raise ValueError("Sync open issues and index Python code for the same repository first.")
+    return row
+
+
 def list_issues(conn: psycopg.Connection, snapshot_id: int) -> list[tuple[int, str]]:
     return conn.execute("""
         SELECT i.number, i.title FROM repository_snapshots s

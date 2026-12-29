@@ -195,3 +195,11 @@ limit and vector format. Identical text can share a vector across snapshots.
 Keep citations separate. Batch size affects rounding, so record it for timing
 and use fresh cache directories for controlled batch comparisons. Start at four
 inputs per forward pass until the repository pilot measures memory use.
+
+## Step 6.4 — Local dense code retrieval
+
+Use one local Qdrant folder per code index fingerprint. This costs extra disk
+across snapshots but prevents shared chunk IDs from overwriting membership.
+Use the same path and content as BM25. Store only UUIDs and vectors in Qdrant,
+then resolve citations against the selected PostgreSQL snapshot. Break cosine
+ties by UUID, extending the search when a tie crosses the requested cutoff.

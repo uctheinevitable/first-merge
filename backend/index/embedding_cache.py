@@ -34,7 +34,8 @@ class BatchResult:
         return len(self.items) - self.hits - self.misses
 
 
-def _key(text: str, role: Role, precision: str) -> str:
+def embedding_key(text: str, role: Role, precision: str) -> str:
+    """Identify the same input and encoder settings in both vector caches."""
     # Bump the version for changes to tokenization, pooling or record layout.
     # Hash the full text so truncated inputs still report their own token counts.
     fields = ["last-l2-v1", MODEL, REVISION, DIMENSION, MAX_TOKENS, precision,
@@ -86,7 +87,7 @@ def cached_embeddings(
     if role not in PROMPTS or any(not text.strip() for text in texts):
         raise ValueError("Expected a nonempty query or passage.")
     precision = str(encoder.model.dtype)
-    keys = [_key(text, role, precision) for text in texts]
+    keys = [embedding_key(text, role, precision) for text in texts]
     unique = dict(zip(keys, texts, strict=True))
     found: dict[str, Embedding] = {}
     missing: list[str] = []

@@ -16,6 +16,20 @@
 | Evaluation | `evaluation_runs`, `evaluation_results`, `retrieval_predictions` |
 | Operations | `llm_calls`, `model_pricing`, `indexing_jobs` |
 
+## Local dense code search
+
+Run `python -m backend.retrieve.dense` twice after caching the Jina weights.
+The default selects the smallest latest indexed snapshot with Python chunks
+and an open issue. Supply a snapshot ID and issue number as two positional
+arguments to repeat a particular search. Run one process per index folder.
+
+Each folder under `caches/qdrant/` holds a code collection keyed by its
+ordered chunk IDs and passage embedding keys. Changing the input set creates
+a new folder. Old folders still occupy disk space. Identical passage vectors
+can be recovered from `caches/embeddings/` without running the model again.
+PostgreSQL resolves the ranked UUIDs against the requested snapshot. Inspect
+the printed commit, paths and line ranges in `ml/notebooks/08_dense_search.ipynb`.
+
 ## Evaluation storage
 
 Migration 003 stores one run per method and sample. Record the dataset revision,
