@@ -35,3 +35,11 @@ Use (file_id, chunk_id) as the primary key for code and documentation.
 The UUIDv5 can recur when a chunk is unchanged across commits. Each snapshot
 owns its file rows, so deleting one snapshot preserves the others. This repeats
 some text in PostgreSQL but keeps snapshot cleanup simple. Use SHA-256 for content.
+
+## Step 3.2 — Local snapshots
+
+Cache GitHub ZIPs by numeric repository ID and full commit SHA. Read selected
+files directly to preserve original bytes and avoid extracting untrusted paths.
+Check public visibility and HEAD on each fetch. Only the API receives a token.
+Reject archives above 64 MiB or selected sources above 2 MiB per file or
+256 MiB combined to bound local resource use.

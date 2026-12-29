@@ -93,6 +93,17 @@ class GitHubClient:
             raise GitHubError("Only public GitHub repositories are supported.")
         return repo
 
+    def snapshot_ref(self, full_name: str) -> tuple[int, str]:
+        """Resolve the public repository's HEAD once, before downloading."""
+        repo_id = self.repository(full_name).get("id")
+        if type(repo_id) is not int or repo_id <= 0:
+            raise GitHubError("Invalid GitHub repository ID.")
+        commit, _ = self._get(f"/repos/{full_name}/commits/HEAD")
+        sha = commit.get("sha") if isinstance(commit, dict) else None
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise GitHubError("Invalid GitHub commit SHA.")
+        return repo_id, sha
+
     def open_issues(self, full_name: str) -> Iterator[Record]:
         """Check visibility before reading issues, including when using a token."""
         _, issues = self.repository_issues(full_name)
