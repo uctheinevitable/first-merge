@@ -22,6 +22,7 @@ class Split:
 
 
 def read_split(path: Path) -> Split:
+    """Group fingerprints by case-insensitive repository and instance ID without retaining prose."""
     texts: dict[Key, set[str]] = {}
     missing: set[Key] = set()
     count = 0
@@ -54,6 +55,7 @@ class Audit:
 
 
 def compare(train: Split, test: Split) -> Audit:
+    """Count each training instance once even when both its ID and issue text match."""
     train_counts = Counter(repo for repo, _ in train.texts)
     test_counts = Counter(repo for repo, _ in test.texts)
     shared = train_counts.keys() & test_counts.keys()

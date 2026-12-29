@@ -13,6 +13,7 @@ REQUIRED = ("repo", "instance_id", "base_commit", "problem_statement", "patch")
 
 
 def inspect_split(path: Path) -> dict[str, object]:
+    """Check the shared text columns before later steps depend on their types."""
     with duckdb.connect(":memory:") as db:
         rows = db.read_parquet(str(path))
         schema = dict(zip(rows.columns, map(str, rows.types), strict=True))
