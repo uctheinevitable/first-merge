@@ -23,28 +23,45 @@ def list_issues(conn: psycopg.Connection, snapshot_id: int) -> list[tuple[int, s
     """, (snapshot_id,)).fetchall()
 
 
-def issue_text(conn: psycopg.Connection, snapshot_id: int, number: int) -> str:
+@dataclass(frozen=True)
+class Issue:
+    repository: str
+    commit_sha: str
+    number: int
+    title: str
+    body: str
+
+    @property
+    def text(self) -> str:
+        return self.title + "\n" + self.body
+
+
+def load_issue(conn: psycopg.Connection, snapshot_id: int, number: int) -> Issue:
     row = conn.execute("""
-        SELECT i.title, i.body FROM repository_snapshots s
+        SELECT r.full_name, s.commit_sha, i.number, i.title, coalesce(i.body, '')
+        FROM repository_snapshots s
+        JOIN repositories r ON r.github_id = s.repository_id
         JOIN issues i ON i.repository_id = s.repository_id
         WHERE s.id = %s AND i.number = %s AND i.state = 'open'
     """, (snapshot_id, number)).fetchone()
     if row is None:
         raise ValueError(f"No cached open issue #{number} for snapshot {snapshot_id}.")
-    title, body = row
-    return title + "\n" + (body or "")
+    return Issue(*row)
 
 
-def locations(
+def sources(
     conn: psycopg.Connection, snapshot_id: int, ids: list[UUID]
-) -> dict[UUID, Location]:
+) -> dict[UUID, tuple[Location, str]]:
     rows = conn.execute("""
-        SELECT c.chunk_id, f.path, c.symbol, c.start_line, c.end_line
+        SELECT c.chunk_id, f.path, c.symbol, c.start_line, c.end_line, c.content
         FROM files f JOIN chunks c ON c.file_id = f.id
         WHERE f.snapshot_id = %s AND c.chunk_id = ANY(%s::uuid[])
         UNION ALL
-        SELECT d.chunk_id, f.path, d.heading, d.start_line, d.end_line
+        SELECT d.chunk_id, f.path, d.heading, d.start_line, d.end_line, d.content
         FROM files f JOIN documentation_sections d ON d.file_id = f.id
         WHERE f.snapshot_id = %s AND d.chunk_id = ANY(%s::uuid[])
     """, (snapshot_id, ids, snapshot_id, ids)).fetchall()
-    return {key: Location(path, label, start, end) for key, path, label, start, end in rows}
+    return {
+        key: (Location(path, label, start, end), content)
+        for key, path, label, start, end, content in rows
+    }

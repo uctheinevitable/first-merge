@@ -1,0 +1,110 @@
+"""Build a local contribution brief from a cached issue and a stored snapshot."""
+
+import argparse
+from dataclasses import dataclass
+from io import StringIO
+from pathlib import Path
+from urllib.parse import quote
+
+import psycopg
+
+from backend.index.bm25 import ROOT
+from backend.index.tokenizer import tokenize
+from backend.retrieve.bm25 import Match, retrieve_terms
+from database.connection import connect
+from database.queries.retrieval import Issue, load_issue
+
+
+@dataclass(frozen=True)
+class Citation:
+    match: Match
+    url: str
+    keywords: tuple[str, ...]
+    preview_start: int
+    preview: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Brief:
+    issue: Issue
+    code: tuple[Citation, ...]
+    docs: tuple[Citation, ...]
+
+
+def cite(issue: Issue, match: Match, terms: set[str]) -> Citation:
+    loc = match.location
+    lines = StringIO(match.content, newline="").readlines()
+    if loc.start_line < 1 or not lines or len(lines) != loc.end_line - loc.start_line + 1:
+        raise ValueError("Stored text does not match its citation range. Reindex the snapshot.")
+
+    anchor = f"#L{loc.start_line}"
+    if loc.end_line != loc.start_line:
+        anchor += f"-L{loc.end_line}"
+    plain = "?plain=1" if loc.path.lower().endswith((".md", ".rst")) else ""
+    url = (f"https://github.com/{quote(issue.repository)}/blob/{issue.commit_sha}/"
+           f"{quote(loc.path)}{plain}{anchor}")
+
+    # Paths are indexed too. A path-only hit previews the beginning of the chunk.
+    keywords = terms.intersection(tokenize(loc.path))
+    best, most = 0, 0
+    for i, line in enumerate(lines):
+        overlap = terms.intersection(tokenize(line))
+        keywords.update(overlap)
+        if len(overlap) > most:
+            best, most = i, len(overlap)
+    start = max(0, min(best - 2, len(lines) - 5))
+    preview = tuple(line.rstrip("\r\n") for line in lines[start:start + 5])
+    return Citation(match, url, tuple(sorted(keywords)), loc.start_line + start, preview)
+
+
+def build_brief(
+    conn: psycopg.Connection, snapshot_id: int, number: int, *, root: Path = ROOT
+) -> Brief:
+    issue = load_issue(conn, snapshot_id, number)
+    tokens = tokenize(issue.text)
+    results = retrieve_terms(conn, snapshot_id, tokens, root=root)
+    terms = set(tokens)
+    return Brief(
+        issue,
+        tuple(cite(issue, hit, terms) for hit in results["code"]),
+        tuple(cite(issue, hit, terms) for hit in results["docs"]),
+    )
+
+
+def _display(text: str) -> str:
+    # Escape control characters in untrusted terminal output.
+    return ascii(text)[1:-1]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("snapshot_id", type=int)
+    parser.add_argument("issue_number", type=int)
+    args = parser.parse_args()
+    try:
+        with connect() as conn:
+            brief = build_brief(conn, args.snapshot_id, args.issue_number)
+    except psycopg.Error as error:
+        parser.exit(1, f"Database read failed ({error.sqlstate or type(error).__name__}).\n")
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+
+    issue = brief.issue
+    print(f"{_display(issue.repository)} #{issue.number}  {_display(issue.title)}")
+    print(f"Commit {issue.commit_sha}")
+    for heading, citations in (("Code", brief.code), ("Documentation", brief.docs)):
+        print(f"\n{heading}")
+        if not citations:
+            print("No matching terms. Try another issue or check the indexed files.")
+        for item in citations:
+            loc = item.match.location
+            print(f"\n{_display(loc.path)} L{loc.start_line}-L{loc.end_line} "
+                  f"{_display(loc.label or '')}")
+            print("Matched terms in path or text:", _display(", ".join(item.keywords)))
+            for number, line in enumerate(item.preview, item.preview_start):
+                print(f"{number:5} | {_display(line)}")
+            print(item.url)
+
+
+if __name__ == "__main__":
+    main()

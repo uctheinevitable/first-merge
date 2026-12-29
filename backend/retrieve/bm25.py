@@ -19,6 +19,7 @@ class Match:
     chunk_id: UUID
     score: float
     location: sql.Location
+    content: str
 
 
 def rank(index: SearchIndex, terms: list[str], limit: int = 5) -> list[tuple[UUID, float]]:
@@ -38,15 +39,22 @@ def retrieve_issue(
     conn: psycopg.Connection, snapshot_id: int, number: int, *,
     root: Path = ROOT, limit: int = 5,
 ) -> dict[str, list[Match]]:
-    terms = tokenize(sql.issue_text(conn, snapshot_id, number))
+    issue = sql.load_issue(conn, snapshot_id, number)
+    return retrieve_terms(conn, snapshot_id, tokenize(issue.text), root=root, limit=limit)
+
+
+def retrieve_terms(
+    conn: psycopg.Connection, snapshot_id: int, terms: list[str], *,
+    root: Path = ROOT, limit: int = 5,
+) -> dict[str, list[Match]]:
     indexes = build_indexes(conn, snapshot_id, root=root)
     ranked = {kind: rank(index, terms, limit) for kind, index in indexes.items()}
     ids = [key for hits in ranked.values() for key, _ in hits]
-    locations = sql.locations(conn, snapshot_id, ids) if ids else {}
-    if any(key not in locations for key in ids):
+    sources = sql.sources(conn, snapshot_id, ids) if ids else {}
+    if any(key not in sources for key in ids):
         raise ValueError("Snapshot changed during retrieval. Retry the search.")
     return {
-        kind: [Match(key, score, locations[key]) for key, score in hits]
+        kind: [Match(key, score, *sources[key]) for key, score in hits]
         for kind, hits in ranked.items()
     }
 

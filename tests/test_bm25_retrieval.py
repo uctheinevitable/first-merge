@@ -7,6 +7,7 @@ import bm25s
 import psycopg
 import pytest
 
+from backend.brief.first import build_brief
 from backend.index.bm25 import SearchIndex
 from backend.retrieve.bm25 import rank, retrieve_issue
 from database.queries import indexing, retrieval
@@ -58,6 +59,20 @@ def test_title_and_body_rank_separately_by_collection(
     assert doc.location == retrieval.Location("README.md", "Installation", 1, 1)
     assert code.score > 0 and doc.score > 0
     assert retrieve_issue(db, snapshot, 7, root=tmp_path) == results
+
+
+def test_brief_uses_snapshot_sources(
+    db: psycopg.Connection, snapshot: int, tmp_path: Path
+) -> None:
+    brief = build_brief(db, snapshot, 7, root=tmp_path)
+    base = "https://github.com/demo/project/blob/" + "a" * 40
+    code, = brief.code
+    doc, = brief.docs
+    assert code.url == base + "/src/main.py#L3-L4"
+    assert code.preview == ("def parseConfig():", "    pass")
+    assert code.keywords == ("config", "parse")
+    assert doc.url == base + "/README.md?plain=1#L1"
+    assert doc.keywords == ("installation",)
 
 
 @pytest.mark.parametrize("title", ["xyzzy", "?!"])
