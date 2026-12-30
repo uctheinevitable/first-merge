@@ -1,4 +1,4 @@
-"""Audit frozen validation patches locally and optionally verify one historical ZIP."""
+"""Join frozen instances to repair patches and verify their pre-fix source."""
 
 import argparse
 from collections import Counter
@@ -38,21 +38,28 @@ def load_cases() -> list[Case]:
 
 
 def cases_from_split(path: Path, split: Partition) -> list[Case]:
+    """Keep validation callers restricted to the frozen validation positions."""
+    return cases_from_instances(path, split.validation)
+
+
+def cases_from_instances(path: Path, instances: list[Instance]) -> list[Case]:
     """Keep the frozen order even when DuckDB returns records in a different order."""
+    if not instances:
+        return []
     with duckdb.connect(":memory:") as db:
         db.execute("CREATE TABLE selected(repo VARCHAR, instance_id VARCHAR, base_commit VARCHAR)")
         db.executemany("INSERT INTO selected VALUES (?, ?, ?)", [
-            (row.repo, row.instance_id, row.base_commit) for row in split.validation
+            (row.repo, row.instance_id, row.base_commit) for row in instances
         ])
         records = db.execute("""
             SELECT repo, instance_id, base_commit, patch
             FROM read_parquet(?) JOIN selected USING (repo, instance_id, base_commit)
         """, [str(path)]).fetchall()
     patches = {Instance(repo, key, sha): patch for repo, key, sha, patch in records}
-    if len(records) != len(split.validation) or set(patches) != set(split.validation):
-        raise ValueError("Expected one patch per frozen validation instance")
+    if len(records) != len(instances) or len(patches) != len(instances) or set(patches) != set(instances):
+        raise ValueError("Expected one patch per frozen instance")
     cases: list[Case] = []
-    for row in split.validation:
+    for row in instances:
         try:
             cases.append(Case(row, tuple(parse_patch(patches[row]))))
         except ValueError as error:
@@ -76,6 +83,13 @@ def summarize(cases: list[Case]) -> dict[str, object]:
 
 def verify(case: Case, snapshot: Snapshot) -> list[dict[str, object]]:
     """Compare old lines and context with ZIP bytes without importing repository code."""
+    return verified_sources(case, snapshot)[1]
+
+
+def verified_sources(
+    case: Case, snapshot: Snapshot,
+) -> tuple[dict[str, bytes], list[dict[str, object]]]:
+    """Return the same bytes checked against every target, avoiding a second ZIP scan."""
     if snapshot.commit_sha != case.instance.base_commit.lower():
         raise ValueError("Wrong historical snapshot")
     if not case.targets:
@@ -99,7 +113,7 @@ def verify(case: Case, snapshot: Snapshot) -> list[dict[str, object]]:
             "old_lines_checked": len(change.original), "removed_lines": change.removed,
             "insertions_after": change.inserted_after,
         })
-    return results
+    return files, results
 
 
 def main() -> None:

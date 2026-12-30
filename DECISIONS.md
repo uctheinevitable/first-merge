@@ -341,3 +341,15 @@ Use seed 42 and take one candidate per active repository each round until
 sampling. The pilot measures pipeline feasibility. Its project mix does not
 estimate the full pool's distribution. Preserve positions through exclusions
 and bind the ordered candidates to the SHA-256 of the frozen Step 5 split.
+
+## Step 8.3 — Use old lines to label retrieval windows
+
+Assign edits to the innermost pre-fix definition or module. Count replacements
+once. For pure insertions require two nonblank neighbors in the same scope
+and window. This loses some valid edits at boundaries but avoids guessing
+which adjacent function owns a new block.
+
+Choose the covering window with the most context on its shorter side in lines,
+breaking ties by earlier token position. Line numbers cannot locate a change
+within a long split line. Keep every affected scope as evidence but emit each
+path and window once per issue so shared inputs do not receive extra weight.
