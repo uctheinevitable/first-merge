@@ -11,7 +11,7 @@ import torch
 
 from backend.index.bm25 import build_code_index
 from backend.index.embedding_cache import BatchResult
-from backend.index.embeddings import JinaEncoder
+from backend.index.embeddings import LocalEncoder
 from backend.index.fixed_chunks import FixedChunks
 from backend.index.tokenizer import tokenize
 from backend.index.vector_store import open_code_index
@@ -75,7 +75,7 @@ class Trial:
 
 def measure_retrieval(
     conn: psycopg.Connection, instance: Instance, snapshot: Snapshot, text: str,
-    encoder: JinaEncoder, *, root: Path, batch_size: int,
+    encoder: LocalEncoder, *, root: Path, batch_size: int,
     progress: Callable[[int, int], None] | None = None,
     method: Method = "hybrid", embedding_root: Path | None = None,
     fixed: FixedChunks | None = None,

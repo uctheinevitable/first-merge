@@ -131,6 +131,28 @@ the same 512-token cap. AST indexes definitions, while windows can cover
 imports, comments, module statements and decodable files that fail AST parsing.
 Check skipped files, truncation and chunk counts alongside quality and cost.
 
+### Paired embedding experiment
+
+New vector trials default to fixed windows and Jina. Keep the completed fixed
+hybrid Jina run as the reference (local run 4). Run
+`python -m backend.index.embeddings --model bge` once to cache the pinned
+[BGE Small weights](https://huggingface.co/BAAI/bge-small-en-v1.5/commit/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a).
+Use `python -m ml.eval.experiment --start hybrid --model bge --chunking fixed --limit 2`
+once. Resume the printed ID to continue. No model flags are needed for resume.
+
+The pinned Jina tokenizer still creates the 480-token windows with 64-token
+overlap. Only BGE weights are loaded for BGE inference. Apply the model card's
+query instruction, keep passages unprefixed except for the shared file path,
+and normalize the 384-dimensional first-token vector. Preserve the separator
+when truncating. Query and passage token counts use each model's own vocabulary.
+
+Use `python -m ml.eval.embedding_comparison --jina 4 --bge BGE_ID` with the
+actual run IDs. Review `ml/notebooks/12_embedding_comparison.ipynb`. A partial
+report compares only the common scored positions. Full reports use the same
+paired bootstrap as the chunking comparison, with BGE minus Jina differences.
+The comparator checks per-issue chunk and skipped-file counts. Run 4 did not
+store complete chunk inventories, so it cannot verify every source slice by hash.
+
 ### BM25 validation baseline
 
 Run `python -m ml.eval.baseline` only to start a new experiment. Run one worker

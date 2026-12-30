@@ -9,9 +9,9 @@ import psycopg
 import pytest
 import torch
 
-from backend.index.embeddings import DIMENSION, Embedding, Role
+from backend.index.embeddings import BGE, DIMENSION, JINA, Embedding, Role
 from backend.index.vector_store import open_code_index
-from backend.retrieve import dense
+from backend.retrieve import dense, hybrid
 from database.queries import indexing, retrieval
 
 
@@ -28,10 +28,27 @@ def encoder() -> Mock:
         return [_vector(1 if text == "other" else 0) for text in texts]
 
     stub = Mock()
+    stub.recipe = JINA
     stub.model.dtype = torch.float32
     stub.encode_batch.side_effect = passages
     stub.encode.return_value = _vector()
     return stub
+
+
+def test_models_isolate_both_embedding_and_vector_indexes(encoder: Mock, tmp_path: Path) -> None:
+    rows = [(UUID(int=1), "same")]
+    cache = tmp_path / "vectors"
+    with open_code_index(encoder, rows, root=tmp_path, cache_root=cache) as index:
+        assert not index.reused
+    encoder.recipe = BGE
+    item = Embedding(_vector().vector[:384], 1, 1)
+    encoder.encode_batch.side_effect = None
+    encoder.encode_batch.return_value = [item]
+    with open_code_index(encoder, rows, root=tmp_path, cache_root=cache) as index:
+        assert not index.reused
+        assert index.rank(item)[0][0] == rows[0][0]
+    assert encoder.encode_batch.call_count == 2
+    assert len(list(cache.rglob("*.bin"))) == 2
 
 
 def test_reopen_and_rank_ties_across_limit(encoder: Mock, tmp_path: Path) -> None:
@@ -87,3 +104,33 @@ def test_issue_to_citation(
     assert result.matches[0].chunk_id == UUID(int=1)
     with pytest.raises(ValueError, match="changed"):
         dense.citations(sid, result.issue, [(UUID(int=99), 0.5)])
+
+
+def test_hybrid_preserves_same_file_chunks_and_full_candidates(
+    db: psycopg.Connection, tmp_path: Path, encoder: Mock, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Exercise both local indexes and resolve citations in the isolated test schema."""
+    for module in (dense, hybrid):
+        monkeypatch.setattr(module, "connect", lambda: nullcontext(db))
+    sid = indexing.begin_snapshot(db, 42, "demo/project", "a" * 40)
+    db.execute("""
+        INSERT INTO issues (github_id, repository_id, number, title, body, state,
+                            labels, assignees, created_at, updated_at)
+        VALUES (1, 42, 7, 'Parse', 'Bad config', 'open', '{}', '{}', now(), now())
+    """)
+    file_id = indexing.save_file(db, sid, "main.py", "c" * 64, "v1")
+    for i, name in enumerate(("other", "parse"), 1):
+        db.execute(indexing.INSERT_CODE, (file_id, UUID(int=i), name, i, i,
+                                         str(i) * 64, f"def {name}(): pass"))
+    result = hybrid.retrieve_issue(
+        encoder, sid, 7, bm25_root=tmp_path / "bm25", vector_root=tmp_path / "vectors",
+        cache_root=tmp_path / "cache",
+    )
+    encoder.encode.assert_called_once_with("Parse\nBad config", "query")
+    assert (result.bm25_count, result.dense_count, result.overlap) == (1, 2, 1)
+    assert [hit.chunk_id.int for hit in result.ranking] == [2, 1]
+    hybrid.show(result, limit=1)
+    output = capsys.readouterr().out
+    assert "L2-L2" in output and "L1-L1" not in output
+    assert [match.location.start_line for match in result.matches] == [2, 1]

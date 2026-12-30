@@ -1,5 +1,6 @@
 """Exercise cache behavior with deterministic CPU sample data and no downloads."""
 
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -7,7 +8,7 @@ import pytest
 import torch
 
 from backend.index import embedding_cache as cache
-from backend.index.embeddings import DIMENSION, MAX_TOKENS, Embedding, Role
+from backend.index.embeddings import DIMENSION, JINA, MAX_TOKENS, Embedding, Role
 
 
 def _encode(texts: list[str], role: Role) -> list[Embedding]:
@@ -23,6 +24,7 @@ def _encode(texts: list[str], role: Role) -> list[Embedding]:
 @pytest.fixture
 def encoder() -> Mock:
     stub = Mock()
+    stub.recipe = JINA
     stub.model.dtype = torch.bfloat16
     stub.encode_batch.side_effect = _encode
     return stub
@@ -53,9 +55,9 @@ def test_invalidate_settings(encoder: Mock, tmp_path: Path, monkeypatch: pytest.
     assert misses("passage") == 1
     encoder.model.dtype = torch.float32
     assert misses() == 1
-    monkeypatch.setattr(cache, "REVISION", "other")
+    encoder.recipe = replace(JINA, revision="other")
     assert misses() == 1
-    monkeypatch.setitem(cache.PROMPTS, "query", "other")
+    monkeypatch.setitem(encoder.recipe.prompts, "query", "other")
     assert misses() == 1
     monkeypatch.setattr(cache, "MAX_TOKENS", 32)
     assert misses() == 1

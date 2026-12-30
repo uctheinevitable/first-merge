@@ -8,6 +8,7 @@ import psycopg
 import pytest
 import torch
 
+from backend.index.embeddings import BGE, JINA
 from database.queries import experiments as sql
 from database.queries.evaluation import Prediction
 from ml.data.history import Case
@@ -16,6 +17,7 @@ from ml.data.split import Instance
 from ml.eval.checkpoints import execute, settings
 from ml.eval.chunking import Evidence, compare, paired_intervals
 from ml.eval.dense_harness import PassageStats, Trial
+from ml.eval.embedding_comparison import compare as compare_embeddings
 from ml.eval.metrics import IssueScore
 from ml.eval.report import report
 
@@ -31,6 +33,7 @@ TEXTS = {case.instance.instance_id: "sample query" for case in CASES}
 @pytest.fixture
 def encoder() -> Mock:
     stub = Mock()
+    stub.recipe = JINA
     stub.model.device = torch.device("cpu")
     stub.model.dtype = torch.float32
     return stub
@@ -137,3 +140,29 @@ def test_paired_bootstrap_uses_fixed_minus_ast_and_shared_positions() -> None:
     assert "peak_mib" not in intervals
     identical = paired_intervals([first, second], [first, second], draws=20)
     assert all(bounds == [0.0, 0.0] for bounds in identical.values())
+
+
+def test_embedding_pair_requires_matching_fixed_inputs(
+    db: psycopg.Connection, encoder: Mock, trial: Trial,
+) -> None:
+    config = settings("hybrid", encoder, TEXTS, "a" * 64, fixed=True)
+    first = execute(db, CASES, config, Mock(return_value=trial))
+    jina = int(str(first["run_id"]))
+    encoder.recipe = BGE
+    with pytest.raises(ValueError, match="fixed"):
+        settings("hybrid", encoder, TEXTS, "a" * 64)
+    config = settings("hybrid", encoder, TEXTS, "a" * 64, fixed=True)
+    second = execute(db, CASES, config, Mock(return_value=trial), limit=1)
+    bge = int(str(second["run_id"]))
+    partial = compare_embeddings(db, jina, bge)
+    assert partial["paired"] == 1 and partial["bge_minus_jina_95"] == {}
+    execute(db, CASES, config, Mock(return_value=trial), resume=bge)
+    final = compare_embeddings(db, jina, bge)
+    assert final["paired"] == 2 and final["jina"] == final["bge"]
+    assert final["bge_minus_jina_95"]["mrr"] == [0.0, 0.0]
+    db.execute("""
+        UPDATE retrieval_measurements SET chunks = chunks + 1
+        WHERE result_id IN (SELECT id FROM evaluation_results WHERE run_id = %s)
+    """, (bge,))
+    with pytest.raises(ValueError, match="coverage"):
+        compare_embeddings(db, jina, bge)

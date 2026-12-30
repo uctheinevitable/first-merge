@@ -8,7 +8,7 @@ import json
 import psycopg
 import torch
 
-from backend.index.embeddings import DIMENSION, MAX_TOKENS, MODEL, PROMPTS, REVISION, JinaEncoder
+from backend.index.embeddings import BGE, JINA, MAX_TOKENS, LocalEncoder, Recipe
 from backend.index.fixed_chunks import VERSION as FIXED_VERSION
 from backend.retrieve.fusion import DEPTH, RRF_K
 from database.queries import experiments as sql
@@ -31,13 +31,26 @@ def python_chunker(config: dict[str, object]) -> str:
     return versions[".py"]
 
 
+def model_settings(recipe: Recipe) -> dict[str, object]:
+    """Run 4 used Jina for both jobs. BGE keeps that exact boundary tokenizer."""
+    fields: dict[str, object] = {
+        "model": recipe.model, "revision": recipe.revision, "prompts": recipe.prompts,
+        "dimensions": recipe.dimensions, "pooling": recipe.pooling,
+    }
+    if recipe == BGE:
+        fields["window_tokenizer"] = {"model": JINA.model, "revision": JINA.revision}
+    return fields
+
+
 def settings(
-    method: Method, encoder: JinaEncoder, texts: dict[str, str], digest: str,
+    method: Method, encoder: LocalEncoder, texts: dict[str, str], digest: str,
     *, fixed: bool = False,
 ) -> Configuration:
     """Pin the retrieval recipe and query bytes without storing issue bodies."""
     if method not in ("dense", "hybrid"):
         raise ValueError("Unknown experiment method")
+    if encoder.recipe == BGE and not fixed:
+        raise ValueError("BGE validation requires the selected fixed windows")
     config = configuration(texts, digest)
     config["method"] = method
     device = encoder.model.device
@@ -46,9 +59,8 @@ def settings(
         "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
     })
     config["settings"].update({
-        "protocol": 2, "model": MODEL, "revision": REVISION, "batch_size": BATCH_SIZE,
-        "dtype": str(encoder.model.dtype), "token_limit": MAX_TOKENS, "prompts": PROMPTS,
-        "dimensions": DIMENSION, "pooling": "last real token, L2 normalized",
+        "protocol": 2, **model_settings(encoder.recipe), "batch_size": BATCH_SIZE,
+        "dtype": str(encoder.model.dtype), "token_limit": MAX_TOKENS,
         "passage": "path plus code", "depth": DEPTH, "distance": "cosine",
         "rrf_k": RRF_K if method == "hybrid" else None,
         "timing_scope": "Resident indexes, query encoding, ranking, fusion if hybrid, citations",

@@ -234,3 +234,26 @@ Keep the AST hybrid configuration and vary only Python chunking. Use 480 Jina
 source tokens with 64 tokens of overlap, leaving nominal space for the prompt
 and path. Compare paired issue outcomes and report the change in coverage,
 including module-level text. Retain AST for live indexing pending full results.
+
+## Step 6.8 — Select fixed windows for retrieval
+
+Keep 480 Jina tokens with 64-token overlap for subsequent retrieval experiments.
+On 99 paired SWE-bench validation issues (one exclusion, zero errors), hybrid
+run 4 covered every target in the top five for 60 issues versus 48 for AST
+run 3. Acc@5 rose 12.12 percentage points (paired 95% interval +4.04 to +21.21).
+Recall@5 rose from 57.15% to 69.51%, MRR from 0.5658 to 0.6416, and candidate
+Recall@50 from 76.96% to 87.51%. All four paired quality intervals exclude zero.
+
+Indexing fell from 57.63 to 45.62 minutes and p95 from 330.76 to 104.99 ms.
+Median latency rose from 71.07 to 76.53 ms. Peak allocated VRAM was 1,025.33
+versus 1,020.33 MiB. Fixed windows skipped 4 file occurrences versus 129 and
+truncated 0 passages versus 29,884. Coverage also changed, so the results cannot
+isolate the effect of overlap alone. Keep AST available for symbol boundaries.
+Live brief integration remains scheduled for Step 6.11.
+
+## Step 6.9 — Hold window boundaries constant
+
+Reuse run 4 as the Jina reference. BGE uses the same Jina boundary tokenizer
+and its own tokenizer for encoding. Isolate vector stores and cache records
+by model, revision, dimension and pooling recipe. Decide on the encoder after
+the complete paired comparison.

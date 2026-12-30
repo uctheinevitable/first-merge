@@ -9,7 +9,7 @@ from uuid import uuid4
 import duckdb
 import psycopg
 
-from backend.index.embeddings import JinaEncoder
+from backend.index.embeddings import BGE, JINA, BgeEncoder, JinaEncoder, LocalEncoder
 from backend.index.fixed_chunks import FixedChunks, VERSION as FIXED_VERSION
 from backend.ingest.github import GitHubError
 from database.connection import connect
@@ -24,9 +24,25 @@ from ml.eval.pilot import REPORTS
 from ml.eval.verify import cached_snapshot
 
 
+def fixed_windows(encoder: LocalEncoder) -> FixedChunks:
+    """Keep the original Jina boundaries even when BGE encodes each passage."""
+    tokenizer = encoder.tokenizer if encoder.recipe == JINA else JinaEncoder.load_tokenizer(offline=True)
+    return FixedChunks(tokenizer)
+
+
+def _saved_model(config: dict[str, object]) -> str:
+    recipe = config["settings"]
+    if isinstance(recipe, dict):
+        if recipe.get("model") == JINA.model:
+            return "jina"
+        if recipe.get("model") == BGE.model:
+            return "bge"
+    raise ValueError("Unknown saved embedding model")
+
+
 def run_experiment(
     conn: psycopg.Connection, method: Method, resume: int | None, limit: int | None,
-    *, fixed: bool = False,
+    *, fixed: bool = True, model: str = "jina",
 ) -> dict[str, object]:
     """Regenerate the overlap-safe split and reuse one encoder for this invocation."""
     train, test = (cached_split(dataset) for dataset in DATASETS)
@@ -36,9 +52,9 @@ def run_experiment(
         raise ValueError("Regenerated split differs from the frozen manifest")
     cases = cases_from_split(train, split)
     texts = {c.instance.instance_id: issue_text(train, c.instance) for c in cases}
-    encoder = JinaEncoder.load(offline=True)
+    encoder = (BgeEncoder if model == "bge" else JinaEncoder).load(offline=True)
     config = settings(method, encoder, texts, sha256(manifest).hexdigest(), fixed=fixed)
-    windows = FixedChunks(encoder.tokenizer) if fixed else None
+    windows = fixed_windows(encoder) if fixed else None
 
     def evaluate(run: int, case: Case) -> Trial:
         snapshot = cached_snapshot(case)
@@ -78,10 +94,13 @@ def main() -> None:
     actions.add_argument("--resume", type=int, metavar="RUN_ID")
     actions.add_argument("--status", action="store_true")
     parser.add_argument("--limit", type=int, help="Stop after this many newly saved positions")
-    parser.add_argument("--chunking", choices=("ast", "fixed"), help="New runs only. Default: ast")
+    parser.add_argument("--chunking", choices=("ast", "fixed"), help="New runs only. Default: fixed")
+    parser.add_argument("--model", choices=("jina", "bge"), help="New runs only. Default: jina")
     args = parser.parse_args()
-    if args.chunking and not args.start:
-        parser.error("Use --chunking only with --start. Resume uses the saved settings.")
+    if (args.chunking or args.model) and not args.start:
+        parser.error("Use --model and --chunking only with --start. Resume uses the saved settings.")
+    if args.model == "bge" and args.chunking == "ast":
+        parser.error("Compare BGE with run 4 using fixed windows.")
     if args.limit is not None and (args.limit < 1 or args.status):
         parser.error("Use a positive --limit with --start or --resume")
     try:
@@ -95,19 +114,23 @@ def main() -> None:
                     print("No dense or hybrid validation runs.")
                 for run, method, state, saved, expected in runs:
                     config, _ = sql.checkpoint(conn, run)
-                    print(f"Run {run} | {method} | {python_chunker(config)} | {state} | {saved}/{expected} saved")
+                    print(f"Run {run} | {method} | {_saved_model(config)} | {python_chunker(config)} "
+                          f"| {state} | {saved}/{expected} saved")
                 return
             # One session owns the scratch schema. Closing the connection releases
             # this session-level lock even on Ctrl+C or a failed CUDA operation.
             if not conn.execute("SELECT pg_try_advisory_lock(674001)").fetchone()[0]:
                 raise ValueError("Another vector validation worker is running")
             method = args.start
-            fixed = args.chunking == "fixed"
+            fixed = args.chunking != "ast"
+            model = args.model or "jina"
             if args.resume is not None:
                 previous, _ = sql.checkpoint(conn, args.resume)
                 method = previous["method"]
                 fixed = python_chunker(previous) == FIXED_VERSION
-            _export(run_experiment(conn, cast(Method, method), args.resume, args.limit, fixed=fixed))
+                model = _saved_model(previous)
+            _export(run_experiment(conn, cast(Method, method), args.resume, args.limit,
+                                   fixed=fixed, model=model))
     except KeyboardInterrupt:
         parser.exit(130, "Interrupted. Check saved progress with python -m ml.eval.experiment --status\n")
     except psycopg.Error as error:

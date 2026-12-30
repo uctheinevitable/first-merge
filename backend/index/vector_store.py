@@ -1,5 +1,6 @@
 """Persist one local Qdrant code collection per ordered set of embedded chunks."""
 
+from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
@@ -9,8 +10,8 @@ from uuid import UUID
 
 from qdrant_client import QdrantClient, models
 
-from backend.index.embedding_cache import ROOT as EMBEDDINGS, cached_embeddings, embedding_key
-from backend.index.embeddings import DIMENSION, Embedding, JinaEncoder
+from backend.index.embedding_cache import ROOT as EMBEDDINGS, BatchResult, cached_embeddings, embedding_key
+from backend.index.embeddings import Embedding, LocalEncoder
 
 
 ROOT = Path(__file__).resolve().parents[2] / "caches" / "qdrant"
@@ -48,20 +49,24 @@ class CodeIndex:
 
 @contextmanager
 def open_code_index(
-    encoder: JinaEncoder, rows: list[tuple[UUID, str]], *,
+    encoder: LocalEncoder, rows: list[tuple[UUID, str]], *,
     root: Path = ROOT, cache_root: Path = EMBEDDINGS, batch_size: int = 4,
+    on_batch: Callable[[BatchResult], None] | None = None,
 ) -> Iterator[CodeIndex]:
     """Build or reopen an isolated index. Rows contain UUID and path-prefixed code.
 
     Unchanged chunks can share UUIDs across commits. Hash the entire membership
-    so removing a chunk cannot leave it searchable in a newer snapshot.
+    so removing a chunk cannot leave it searchable in a newer snapshot. The
+    optional observer sees each stored group during builds only, never on reuse.
     """
     if batch_size < 1 or len({key for key, _ in rows}) != len(rows):
         raise ValueError("Expected a positive batch size and unique chunk IDs.")
     digest = sha256(b"code-cosine-v1")
+    if not rows:
+        digest.update(encoder.recipe.model.encode())
     for key, text in rows:
         digest.update(key.bytes)
-        digest.update(embedding_key(text, "passage", str(encoder.model.dtype)).encode())
+        digest.update(embedding_key(text, "passage", str(encoder.model.dtype), encoder.recipe).encode())
     folder = root / digest.hexdigest()
     folder.mkdir(parents=True, exist_ok=True)
     # Local Qdrant locks this folder. Close it even if inference or search fails.
@@ -70,7 +75,8 @@ def open_code_index(
         if not exists:
             client.create_collection(
                 collection_name=CODE,
-                vectors_config=models.VectorParams(size=DIMENSION, distance=models.Distance.COSINE),
+                vectors_config=models.VectorParams(size=encoder.recipe.dimensions,
+                                                   distance=models.Distance.COSINE),
             )
         count = client.count(collection_name=CODE, exact=True).count
         reused = exists and count == len(rows)
@@ -88,6 +94,8 @@ def open_code_index(
                     for (key, _), item in zip(group, result.items, strict=True)
                 ]
                 client.upsert(collection_name=CODE, points=points, wait=True)
+                if on_batch is not None:
+                    on_batch(result)
             if client.count(collection_name=CODE, exact=True).count != len(rows):
                 raise RuntimeError("Incomplete local code index after indexing.")
         yield CodeIndex(client, len(rows), reused)

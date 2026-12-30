@@ -1,4 +1,4 @@
-"""Compare AST and fixed-window validation evidence on exactly the same issues."""
+"""Pair validation evidence for chunking and embedding comparisons."""
 
 import argparse
 from copy import deepcopy
@@ -29,6 +29,7 @@ class Evidence:
     chunks: int
     truncated: int
     skipped: int
+    query_omitted: int = 0
 
 
 def _read(conn: psycopg.Connection, run: int) -> tuple[dict[str, tuple], dict[str, Evidence]]:
@@ -36,7 +37,7 @@ def _read(conn: psycopg.Connection, run: int) -> tuple[dict[str, tuple], dict[st
         SELECT r.instance_id, r.repository, r.base_commit, r.target_paths, r.outcome,
                r.hits_at_5, r.candidate_hits_at_50, r.first_rank, r.latency_ms,
                m.index_seconds, m.peak_allocated_bytes, m.chunks, m.truncated,
-               (m.details->>'skipped')::integer
+               (m.details->>'skipped')::integer, m.query_omitted
         FROM evaluation_results r LEFT JOIN retrieval_measurements m ON m.result_id = r.id
         WHERE r.run_id = %s ORDER BY r.instance_id
     """, (run,))
@@ -64,17 +65,17 @@ def metrics(rows: list[Evidence]) -> dict[str, float | None]:
 
 
 def paired_intervals(
-    ast: list[Evidence], fixed: list[Evidence], *, draws: int = 2000,
+    baseline: list[Evidence], alternative: list[Evidence], *, draws: int = 2000,
 ) -> dict[str, list[float]]:
-    """Resample aligned issue positions together. Intervals describe fixed minus AST."""
-    if not ast or len(ast) != len(fixed) or draws < 2:
+    """Resample aligned positions together. Intervals describe alternative minus baseline."""
+    if not baseline or len(baseline) != len(alternative) or draws < 2:
         raise ValueError("Expected aligned nonempty samples and at least two draws")
     rng = Random(SEED)
     differences: dict[str, list[float]] = {}
     for _ in range(draws):
-        sample = rng.choices(range(len(ast)), k=len(ast))
-        left = metrics([ast[i] for i in sample])
-        right = metrics([fixed[i] for i in sample])
+        sample = rng.choices(range(len(baseline)), k=len(baseline))
+        left = metrics([baseline[i] for i in sample])
+        right = metrics([alternative[i] for i in sample])
         for key, a in left.items():
             b = right[key]
             if a is not None and b is not None:
@@ -97,14 +98,28 @@ def compare(conn: psycopg.Connection, ast_run: int, fixed_run: int) -> dict[str,
     recipe["chunkers"] = {**VERSIONS, ".py": FIXED_VERSION}
     if alternate != expected:
         raise ValueError("Expected a matching fixed run with only Python chunking changed")
-    left_ids, left = _read(conn, ast_run)
-    right_ids, right = _read(conn, fixed_run)
+    return paired_report(conn, ast_run, fixed_run, original, (left_state, right_state))
+
+
+def paired_report(
+    conn: psycopg.Connection, first_run: int, second_run: int, original: dict[str, object],
+    states: tuple[str, str], *, embeddings: bool = False,
+) -> dict[str, object]:
+    """Compare only common scored positions after the caller checks the run recipes."""
+    first, second = ("jina", "bge") if embeddings else ("ast", "fixed")
+    left_state, right_state = states
+    left_ids, left = _read(conn, first_run)
+    right_ids, right = _read(conn, second_run)
     for key in left_ids.keys() & right_ids.keys():
         if left_ids[key][:3] != right_ids[key][:3]:
             raise ValueError("Mismatched repository, commit or targets")
     keys = sorted(left.keys() & right.keys())
     if not keys:
         raise ValueError("No common scored issues yet")
+    if embeddings and any(
+        (left[k].chunks, left[k].skipped) != (right[k].chunks, right[k].skipped) for k in keys
+    ):
+        raise ValueError("Different source coverage in embedding comparison")
     complete = (
         left_state == right_state == "completed" and left_ids == right_ids
         and len(left_ids) == original["expected_count"]
@@ -113,19 +128,20 @@ def compare(conn: psycopg.Connection, ast_run: int, fixed_run: int) -> dict[str,
     a, b = [left[k] for k in keys], [right[k] for k in keys]
     result = {
         "scope": "Frozen validation subset" if complete else "Partial paired subset only",
-        "ast_run": ast_run, "fixed_run": fixed_run, "method": original["method"],
+        f"{first}_run": first_run, f"{second}_run": second_run, "method": original["method"],
         "manifest_sha256": original["manifest_sha256"], "expected": original["expected_count"],
-        "paired": len(keys), "ast_saved": len(left_ids), "fixed_saved": len(right_ids),
-        "ast_only_scored": sorted(left.keys() - right.keys()),
-        "fixed_only_scored": sorted(right.keys() - left.keys()),
-        "ast": metrics(a), "fixed": metrics(b),
+        "paired": len(keys), f"{first}_saved": len(left_ids), f"{second}_saved": len(right_ids),
+        f"{first}_only_scored": sorted(left.keys() - right.keys()),
+        f"{second}_only_scored": sorted(right.keys() - left.keys()),
+        first: metrics(a), second: metrics(b),
         "paired_ids": keys, "bootstrap_seed": SEED, "bootstrap_draws": 2000 if complete else 0,
-        "fixed_minus_ast_95": paired_intervals(a, b) if complete else {},
+        f"{second}_minus_{first}_95": paired_intervals(a, b) if complete else {},
     }
-    for label, rows in (("ast", a), ("fixed", b)):
+    for label, rows in ((first, a), (second, b)):
         result[label + "_coverage"] = {
             "chunks": sum(r.chunks for r in rows), "truncated": sum(r.truncated for r in rows),
             "skipped_files": sum(r.skipped for r in rows),
+            "query_tokens_omitted": sum(r.query_omitted for r in rows),
         }
     return result
 
