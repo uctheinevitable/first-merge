@@ -13,6 +13,13 @@ psycopg[binary]==3.3.2
 python-dotenv==1.2.1
 # BM25 ranks local code and documentation by keyword relevance.
 bm25s==0.3.18
+# Load embedding models and tokenizers with the existing CUDA PyTorch build.
+transformers==5.4.0
+# Download model files with the Hub version that resolved against Anaconda's Click.
+huggingface-hub==1.21.0
+click==8.4.1
+# Store and search vectors locally without a separate Qdrant server.
+qdrant-client==1.17.1
 # Read benchmark Parquet files locally without loading entire splits into memory.
 duckdb==1.4.4
 # Run automated tests.
