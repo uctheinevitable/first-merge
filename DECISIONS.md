@@ -381,3 +381,17 @@ positions. This uses more files but avoids rebuilding completed issues after
 interruptions. A fixed archive size limit or verified source mismatch is a
 recorded exclusion. Unresolved GitHub requests stay pending. Reject invalid
 groups or changed checkpoints. Hash records in pilot order without timings.
+
+## Step 8.8 — Use the pilot for the first validation experiment
+
+The original pilot has 2,183 groups. Its ten largest positions supply 768.
+Positions 183 and 379 share the same statement, revision and 99 groups.
+Position 267 shares the statement with a different repair. Keep the earliest
+exact model-input group and give equal total loss weight to each repository
+and whitespace-normalized statement combination. Preserve the frozen files.
+This reduces repeated supervision but gives small repairs more influence.
+
+Defer expansion to 3,000 positions. Size limits removed 26 of 29 spaCy
+snapshots and 22 of 30 TensorFlow Models snapshots. More draws under the
+same limits may preserve this bias. Verify the selection and evaluate the
+first fine-tuned model on the frozen validation sample before scaling.

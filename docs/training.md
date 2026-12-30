@@ -60,3 +60,25 @@ must equal 500. Processing seconds sum completed attempts, excluding startup,
 failed retries and checkpoint I/O. Referenced ZIP bytes include existing
 cache hits once per archive. Record bytes exclude temporary BM25 indexes.
 The final digest follows pilot order and excludes elapsed time.
+
+## Review the pilot before training
+
+Run `python -m ml.data.training_analysis` from the project root after all
+500 positions finish. Open `ml/notebooks/25_training_analysis.ipynb` in
+Anaconda base, restart and run all cells, then clear outputs before commit.
+The notebook compares the recomputed selection with the CLI file and checks
+the original pilot digest. Neither review needs GitHub or model weights.
+
+The ignored `caches/training/pilot-v1-selection.json` references the verified
+dataset SHA-256. Require a matching digest before consuming the plan. Each
+entry names a one-based pilot position and a zero-based positive index.
+Use that positive and the record's seven negatives in order. The pair count
+includes reuse of the same negatives across a repair's groups.
+
+Keep the first exact copy of each ordered set of issue and passage inputs.
+For G retained groups and K distinct repository and normalized text keys,
+a key with n retained groups receives weight G / (K × n) per group. Shuffle
+the retained groups uniformly. Multiply each group's cross-entropy by its
+weight before gradient accumulation. Average over the number of groups in
+the update. Dividing each single-group loss by its weight cancels the effect.
+This balances issue texts, without equalizing the repositories themselves.

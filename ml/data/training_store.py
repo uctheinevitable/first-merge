@@ -65,8 +65,8 @@ class Progress:
     stored_bytes: int = 0
     digests: dict[int, str] = field(default_factory=dict)
 
-    def read(self, path: Path, pilot: str, index: int, case: Case) -> None:
-        """Reject altered, misplaced or incompatible records before counting them."""
+    def read(self, path: Path, pilot: str, index: int, case: Case) -> dict:
+        """Count a verified record and return its deterministic fields for analysis."""
         data = path.read_bytes()
         try:
             envelope = json.loads(data)
@@ -92,6 +92,7 @@ class Progress:
             self.stored_bytes += len(data)
             # Wall time varies across runs. Keep it out of the dataset identity.
             self.digests[index] = sha256(encode(row)).hexdigest()
+            return row
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise ValueError(f"Invalid training checkpoint {path}: {error}") from error
 
