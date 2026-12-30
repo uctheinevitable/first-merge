@@ -26,6 +26,7 @@ from ml.eval.report import report
 from ml.eval.rerank_analysis import analyze, diagnose
 from ml.eval.rerank_validation import rerank, with_reranker
 from ml.eval.retrieval_comparison import compare as compare_retrieval
+from ml.eval.traceback_boost import replay
 
 
 CASES = [
@@ -105,6 +106,14 @@ def test_reranked_resume_preserves_both_orders(
     assert isinstance(counts, dict) and counts["bge_target_code_trimmed"] == 1
     intervals = audit["intervals_95"]
     assert isinstance(intervals, dict) and intervals["candidate_recall_at_50"] == [0, 0]
+    if method == "hybrid":
+        # No frames in these sample queries. Replaying the final BGE order
+        # by mistake would give MRR 0.5 instead of the original 0.25.
+        with pytest.raises(ValueError, match="issue text"):
+            replay(db, run, "a" * 64, {**TEXTS, "demo-1": "edited"})
+        boosted = replay(db, run, "a" * 64, TEXTS)
+        assert boosted["before"] == before and boosted["changed_orders"] == 0
+        assert isinstance(boosted["after"], dict) and boosted["after"]["mrr"] == 0.25
     # A path still matches the repair labels even if its citation was corrupted.
     db.execute("UPDATE retrieval_predictions SET end_line = end_line + 1 WHERE stage = 'final'")
     with pytest.raises(ValueError, match="citation"):

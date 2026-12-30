@@ -270,6 +270,24 @@ or multiple comparisons. Clue groups overlap. Token omissions and skipped
 files identify cases to inspect. They cannot establish a cause. In particular,
 the embedding truncation count does not measure BGE pair truncation.
 
+### Traceback promotion on the original hybrid order
+
+Run `python -m ml.eval.traceback_boost --run 8` with the frozen splits cached.
+Review `ml/notebooks/18_traceback_boost.ipynb` using the Anaconda base kernel.
+The replay verifies the manifest and query digest, then uses saved hybrid
+candidates. It requires no model inference. No live ranking changes are made.
+
+Prioritize windows containing a Python traceback line, then other windows
+from uniquely matched files. Preserve hybrid order within each group. A
+filename may be unique within the shortlist and ambiguous in the full project.
+Line numbers may refer to another version. Function names are not scored.
+
+Compare Acc@5 on all paired issues first. Inspect Recall@5, MRR, gains and
+losses and the original traceback clue group before considering adoption.
+Intervals are paired, boosted minus hybrid. Latency adds separately measured
+CPU work to saved search times and is only an estimate. Candidate Recall@50
+must remain unchanged.
+
 ### BM25 validation baseline
 
 Run `python -m ml.eval.baseline` only to start a new experiment. Run one worker
