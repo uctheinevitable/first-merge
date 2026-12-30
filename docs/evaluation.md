@@ -288,6 +288,23 @@ Intervals are paired, boosted minus hybrid. Latency adds separately measured
 CPU work to saved search times and is only an estimate. Candidate Recall@50
 must remain unchanged.
 
+### Low-confidence threshold selection
+
+Run `python -m ml.eval.confidence --run 8` and review
+`ml/notebooks/19_confidence.ipynb` with the Anaconda base kernel.
+Use the original hybrid candidates. The top chunk identifies the first file.
+A first-file hit means the historical patch changed that file. This proxy can
+miss useful context in other files. Acc@5 still requires all target files.
+
+Compare no warnings with five raw RRF cutoffs equal to the scores for two
+retrievers placing the same chunk at ranks 50, 20, 10, 5 or 2 respectively.
+Warn strictly below the cutoff. Coverage is the share of scored issues left
+unwarned. Report both groups, including correct starts that would be flagged.
+Maximize the mean of the fraction of correct starts retained and the fraction
+of misses flagged. Prefer fewer warnings on ties. Keep the baseline if either
+class is absent. Revalidate after changing the retrieval model or ranking.
+These are selection results on validation data, not independent estimates.
+
 ### BM25 validation baseline
 
 Run `python -m ml.eval.baseline` only to start a new experiment. Run one worker

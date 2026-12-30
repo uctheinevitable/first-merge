@@ -19,6 +19,7 @@ from ml.data.patches import Change
 from ml.data.split import Instance
 from ml.eval.checkpoints import execute, keyword_settings, settings
 from ml.eval.chunking import Evidence, compare, paired_intervals
+from ml.eval.confidence import analyze as analyze_confidence
 from ml.eval.dense_harness import PassageStats, Trial
 from ml.eval.embedding_comparison import compare as compare_embeddings
 from ml.eval.metrics import IssueScore
@@ -62,8 +63,8 @@ def test_reranked_resume_preserves_both_orders(
     db: psycopg.Connection, encoder: Mock, trial: Trial, method: str,
 ) -> None:
     # Only the first case has a retrievable repair. The third remains a miss.
-    distractor = Prediction(UUID(int=2), "other.py", 1, 2, 0.7)
-    trial = replace(trial, predictions=(distractor, *trial.predictions))
+    distractor = Prediction(UUID(int=2), "other.py", 1, 2, 2 / 61)
+    trial = replace(trial, predictions=(distractor, replace(trial.predictions[0], score=2 / 62)))
     matches = [Match(p.chunk_id, p.score, Location(p.path, None, p.start_line, p.end_line),
                      "sample code") for p in trial.predictions]
     model = Mock()
@@ -82,6 +83,8 @@ def test_reranked_resume_preserves_both_orders(
     assert sql.status(db) == [(run, f"{method}_reranked", "running", 1, 3)]
     with pytest.raises(ValueError, match="completed reranking"):
         analyze(db, run)
+    with pytest.raises(ValueError, match="completed reranking"):
+        analyze_confidence(db, run)
     model.model.dtype = torch.bfloat16
     with pytest.raises(ValueError, match="Incompatible"):
         execute(db, CASES, with_reranker(base, model), evaluate, resume=run)
@@ -107,6 +110,10 @@ def test_reranked_resume_preserves_both_orders(
     intervals = audit["intervals_95"]
     assert isinstance(intervals, dict) and intervals["candidate_recall_at_50"] == [0, 0]
     if method == "hybrid":
+        thresholds = analyze_confidence(db, run)["thresholds"]
+        assert isinstance(thresholds, list)
+        assert thresholds[0]["accepted"]["first_hits"] == 0
+        assert thresholds[0]["accepted"]["acc_at_5"] == 0.5
         # No frames in these sample queries. Replaying the final BGE order
         # by mistake would give MRR 0.5 instead of the original 0.25.
         with pytest.raises(ValueError, match="issue text"):
@@ -114,6 +121,9 @@ def test_reranked_resume_preserves_both_orders(
         boosted = replay(db, run, "a" * 64, TEXTS)
         assert boosted["before"] == before and boosted["changed_orders"] == 0
         assert isinstance(boosted["after"], dict) and boosted["after"]["mrr"] == 0.25
+    else:
+        with pytest.raises(ValueError, match="hybrid settings"):
+            analyze_confidence(db, run)
     # A path still matches the repair labels even if its citation was corrupted.
     db.execute("UPDATE retrieval_predictions SET end_line = end_line + 1 WHERE stage = 'final'")
     with pytest.raises(ValueError, match="citation"):

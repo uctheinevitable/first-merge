@@ -314,3 +314,12 @@ from 0.6416 to 0.4720. Median search time rose from 39.06 to 428.97 ms.
 Both orders had 87.51% candidate Recall@50. One position had no eligible target.
 Keep hybrid order in live briefs and retain BGE as a training baseline.
 This decision covers the tested hybrid shortlist and pretrained model only.
+
+## Step 7.7 — Keep traceback promotion experimental
+
+On 99 paired validation issues, promoting traceback locations changed 29
+chunk orders. Full top-five coverage increased from 60 to 61 issues with
+no losses. Recall@5 rose from 69.51% to 70.96%, while MRR fell from 0.6416
+to 0.6120. All three paired intervals included zero. With one additional
+fully covered issue and weaker first-hit ranking, retain the original hybrid
+order for live briefs and evaluate warning thresholds against that order.
