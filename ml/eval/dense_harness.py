@@ -17,7 +17,7 @@ from backend.index.fixed_chunks import FixedChunks
 from backend.index.tokenizer import tokenize
 from backend.index.vector_store import open_code_index
 from backend.ingest.snapshot import Snapshot
-from backend.retrieve.bm25 import rank
+from backend.retrieve.bm25 import Match, rank
 from backend.retrieve.fusion import DEPTH, reciprocal_rank_fusion
 from database.queries import benchmark, retrieval
 from database.queries.bm25 import collections
@@ -76,14 +76,17 @@ class Trial:
 
 def _citations(
     conn: psycopg.Connection, sid: int, ranked: list[tuple[UUID, float]],
+    capture: list[Match] | None = None,
 ) -> tuple[Prediction, ...]:
-    """Count the same snapshot lookup in all three search timings."""
+    """Optionally retain shortlisted sources from the same timed citation lookup."""
     sources = retrieval.sources(conn, sid, [key for key, _ in ranked])
     predictions = []
     for key, score in ranked:
         if key not in sources:
             raise ValueError("Missing historical citation")
-        loc, _ = sources[key]
+        loc, content = sources[key]
+        if capture is not None:
+            capture.append(Match(key, score, loc, content))
         predictions.append(Prediction(key, loc.path, loc.start_line, loc.end_line, score))
     return tuple(predictions)
 
@@ -126,8 +129,14 @@ def measure_retrieval(
     progress: Callable[[int, int], None] | None = None,
     method: Method = "hybrid", embedding_root: Path | None = None,
     fixed: FixedChunks | None = None,
+    capture: list[Match] | None = None,
 ) -> Trial:
-    """Always rebuild Qdrant. Only validation runs retain embeddings across commits."""
+    """Rebuild Qdrant and optionally fill an empty shortlist for offline reranking.
+
+    Keep source text outside Trial so existing reports never serialize code.
+    """
+    if capture:
+        raise ValueError("Use an empty candidate list for each issue")
     if method not in ("dense", "hybrid"):
         raise ValueError("Expected dense or hybrid retrieval")
     if batch_size < 1:
@@ -170,7 +179,7 @@ def measure_retrieval(
             # Dense-only trials retain cosine scores, including negative values.
             if lexical is not None:
                 ranked = [(hit.chunk_id, hit.score) for hit in reciprocal_rank_fusion(left, right)]
-            predictions = _citations(conn, sid, ranked)
+            predictions = _citations(conn, sid, ranked, capture)
             if device.type == "cuda":
                 torch.cuda.synchronize(device)
             search_ms = (perf_counter() - before_search) * 1000

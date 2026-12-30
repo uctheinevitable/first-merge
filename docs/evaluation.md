@@ -211,6 +211,24 @@ or latency improvement. Live briefs still use the original ranking.
 For an interactive review, run `ml/notebooks/14_rerank_issue.ipynb` in the
 Anaconda base kernel. It repeats inference and identifies new top-five chunks.
 
+### Paired reranking pilot on one validation issue
+
+Run `python -m ml.eval.rerank_pilot --index 1` with other evaluation workers
+idle. This uses cached splits, the original ZIP, local Jina and BGE weights
+and the rollback-only scratch schema in `firstmerge_test`. It rebuilds the
+fixed-window hybrid index once. The index is a one-based manifest position.
+An excluded position stops the pilot without substituting a different issue.
+
+Compare the first five distinct files before and after ranking the same
+up-to-50 code chunks. Candidate Recall@50 must stay unchanged. The combined
+latency adds BGE scoring and order reconstruction to resident-index search.
+Both timings exclude model loading and indexing. A single observation cannot
+estimate typical latency or establish which method performs better.
+
+Open `ml/notebooks/15_rerank_pilot.ipynb` to inspect the latest local JSON
+report. Check the printed position, commit and report name before interpreting
+the ranks. No completed benchmark run or live brief is updated.
+
 ### BM25 validation baseline
 
 Run `python -m ml.eval.baseline` only to start a new experiment. Run one worker

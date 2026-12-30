@@ -13,6 +13,7 @@ import torch
 from backend.index.embeddings import DIMENSION, JINA, MAX_TOKENS, Embedding, Role
 from backend.index.fixed_chunks import FixedChunks
 from backend.ingest.snapshot import Snapshot
+from backend.retrieve.bm25 import Match
 from ml.data.split import Instance
 from ml.eval.dense_harness import measure_hybrid, measure_keywords, measure_retrieval
 from ml.eval.dense_pilot import estimate, save_report
@@ -55,8 +56,12 @@ def test_pilot_evidence_and_estimate(
 ) -> None:
     root = tmp_path / "scratch"
     progress = Mock()
+    captured: list[Match] = []
     result = measure_hybrid(db, ROW, source, "parse_widget", encoder, root=root,
-                            batch_size=1, progress=progress)
+                            batch_size=1, progress=progress, capture=captured)
+    assert [m.chunk_id for m in captured] == [p.chunk_id for p in result.predictions]
+    assert "def parse_widget" in captured[0].content
+    assert "def parse_widget" not in str(asdict(result))
     encoder.encode.assert_called_once_with("parse_widget", "query")
     progress.assert_called_once_with(2, 2)
     assert (result.files, result.sections, result.passages.chunks) == (3, 1, 2)
