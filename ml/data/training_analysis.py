@@ -35,8 +35,13 @@ class Observation:
     fingerprints: tuple[str, ...]
 
 
-def observe(index: int, case: Case, row: dict, statement: str) -> Observation:
-    """Replay group checks on stored bytes against the original SWE-bench statement."""
+type GroupIndex = dict[tuple[int, int], TrainingGroup]
+
+
+def observe(
+    index: int, case: Case, row: dict, statement: str, *, collect: GroupIndex | None = None,
+) -> Observation:
+    """Check the original statement and optionally retain groups by position and offset."""
     if row["reason"] is not None:
         return Observation(index, case.instance, row["reason"], "", ())
     negatives = tuple(
@@ -49,6 +54,8 @@ def observe(index: int, case: Case, row: dict, statement: str) -> Observation:
         for p in row["positives"]
     )
     check_groups(case, statement, groups)
+    if collect is not None:
+        collect.update({(index, offset): group for offset, group in enumerate(groups)})
     # Only exact ordered model inputs count as duplicate groups. A shared
     # issue with a different patch can still supply distinct supervision.
     hashes = tuple(sha256(encode(g.pairs())).hexdigest() for g in groups)
@@ -120,8 +127,13 @@ def analyze(rows: list[Observation]) -> tuple[dict, list[dict]]:
     }, plan
 
 
-def review() -> tuple[dict, bytes]:
-    """Require all frozen positions, then bind the selection to the verified dataset."""
+def review(*, collect: GroupIndex | None = None) -> tuple[dict, bytes]:
+    """Recompute the selection from every frozen position.
+
+    Training can supply an empty index to reuse the same checked objects.
+    Discard it on failure and apply the selection before consuming any groups.
+    The standalone audit retains only fingerprints and counts.
+    """
     train, cases, split = audited_cases()
     pilot = sha256(PILOT.read_bytes()).hexdigest()
     progress = Progress()
@@ -137,7 +149,7 @@ def review() -> tuple[dict, bytes]:
         """, [str(train)]).fetchall()}
     for i, case in enumerate(cases, 1):
         row = progress.read(ROOT / f"{i:04d}.json", pilot, i, case)
-        rows.append(observe(i, case, row, statements[case.instance]))
+        rows.append(observe(i, case, row, statements[case.instance], collect=collect))
     dataset = progress.report(len(cases))
     summary, plan = analyze(rows)
     data = encode({
