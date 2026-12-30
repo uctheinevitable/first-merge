@@ -16,6 +16,8 @@ import psycopg
 from backend.main import app
 from backend.api import briefs, evaluation, repositories
 from backend.brief import jobs as brief_jobs
+from backend.brief import search as brief_search
+from backend.index.fixed_chunks import VERSION as FIXED_VERSION
 from backend.index.pipeline import index_snapshot
 from backend.ingest.snapshot import Snapshot
 from database.queries import indexing
@@ -153,6 +155,22 @@ def test_live_brief(db: psycopg.Connection, brief_page: str) -> None:
     assert "https://github.com/demo/project/blob/" + "b" * 40 + "/src/main.py#L4-L5" in trail
     assert "&lt;em&gt;parse&lt;/em&gt;" in trail and "&lt;script&gt;" in trail
     assert "No matching documentation" in trail and "Sample data" not in trail
+
+
+def test_hybrid_patch_trail(
+    db: psycopg.Connection, brief_page: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sample data. Internal offsets and untrusted markup stay out of the rendered heading."""
+    sid = indexing.begin_snapshot(db, 42, "demo/project", "a" * 40)
+    file_id = indexing.save_file(db, sid, "src/main.py", "c" * 64, FIXED_VERSION)
+    db.execute(indexing.INSERT_CODE, (file_id, UUID(int=1), "window-0-9", 4, 4,
+                                     "d" * 64, "parse = '<script>'"))
+    monkeypatch.setattr(brief_search, "_semantic", Mock(return_value=([UUID(int=1)], 7)))
+    trail = poll_brief(fetch(brief_page))
+    assert "Hybrid search" in trail and "Keyword rank 1 · Semantic rank 1" in trail
+    assert "omitted 7 tokens" in trail and "window-0-9" not in trail
+    assert "<h3>main.py</h3>" in trail and "/src/main.py#L4" in trail
+    assert "&lt;script&gt;" in trail
 
 
 def test_board_to_pinned_citations(

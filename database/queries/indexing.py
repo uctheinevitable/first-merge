@@ -3,6 +3,18 @@
 import psycopg
 
 
+def snapshot_identity(conn: psycopg.Connection, snapshot_id: int) -> tuple[int, str, str]:
+    """Recover the original repository and exact commit for offline reindexing."""
+    row = conn.execute("""
+        SELECT s.repository_id, r.full_name, s.commit_sha
+        FROM repository_snapshots s JOIN repositories r ON r.github_id = s.repository_id
+        WHERE s.id = %s
+    """, (snapshot_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"Unknown snapshot ID {snapshot_id}.")
+    return row
+
+
 def begin_snapshot(conn: psycopg.Connection, repo_id: int, name: str, sha: str) -> int:
     # Indexing must never refresh the issue cache or overwrite a repository rename.
     conn.execute("""

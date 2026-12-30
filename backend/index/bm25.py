@@ -70,10 +70,15 @@ def build_code_index(rows: list[tuple[UUID, str]], *, root: Path = ROOT) -> Sear
 def build_indexes(
     conn: psycopg.Connection, snapshot_id: int, *, root: Path = ROOT
 ) -> dict[str, SearchIndex]:
-    return {
-        kind: _build(rows, root / kind)
-        for kind, rows in collections(conn, snapshot_id).items()
-    }
+    """Read a single snapshot for both keyword collections."""
+    return build_collections(collections(conn, snapshot_id), root=root)
+
+
+def build_collections(
+    rows: dict[str, list[tuple[UUID, str]]], *, root: Path = ROOT,
+) -> dict[str, SearchIndex]:
+    """Share the exact ordered code inputs with vector ranking."""
+    return {kind: _build(items, root / kind) for kind, items in rows.items()}
 
 
 def main() -> None:

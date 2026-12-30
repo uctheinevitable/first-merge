@@ -4,35 +4,53 @@ import argparse
 from collections.abc import Callable
 from dataclasses import dataclass
 from io import StringIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 import psycopg
 
+from backend.brief.search import search
 from backend.index.bm25 import ROOT
 from backend.index.tokenizer import tokenize
-from backend.retrieve.bm25 import Match, retrieve_terms
+from backend.retrieve.bm25 import Match
 from database.connection import connect
-from database.queries.retrieval import Issue, load_issue
+from database.queries.retrieval import Issue
 
 
 @dataclass(frozen=True)
 class Citation:
+    """A pinned source link and a short, line-numbered excerpt from that range."""
+
     match: Match
     url: str
     keywords: tuple[str, ...]
     preview_start: int
     preview: tuple[str, ...]
+    reason: str = ""
+
+    @property
+    def title(self) -> str:
+        """Show a filename instead of the fixed chunker's internal token offsets."""
+        loc = self.match.location
+        if loc.path.endswith(".py") and (loc.label or "").startswith("window-"):
+            return PurePosixPath(loc.path).name
+        return loc.label or loc.path
 
 
 @dataclass(frozen=True)
 class Brief:
+    """Visible file citations and the search mode actually used for code."""
+
     issue: Issue
     code: tuple[Citation, ...]
     docs: tuple[Citation, ...]
+    method: str = "BM25"
+    notice: str = ""
+    omitted: int = 0
 
 
-def cite(issue: Issue, match: Match, terms: set[str]) -> Citation:
+def cite(issue: Issue, match: Match, terms: set[str], reason: str = "") -> Citation:
+    """Validate inclusive source lines and center a preview on visible keyword evidence."""
     loc = match.location
     lines = StringIO(match.content, newline="").readlines()
     if loc.start_line < 1 or not lines or len(lines) != loc.end_line - loc.start_line + 1:
@@ -55,25 +73,26 @@ def cite(issue: Issue, match: Match, terms: set[str]) -> Citation:
             best, most = i, len(overlap)
     start = max(0, min(best - 2, len(lines) - 5))
     preview = tuple(line.rstrip("\r\n") for line in lines[start:start + 5])
-    return Citation(match, url, tuple(sorted(keywords)), loc.start_line + start, preview)
+    return Citation(match, url, tuple(sorted(keywords)), loc.start_line + start, preview, reason)
 
 
 def build_brief(
     conn: psycopg.Connection, snapshot_id: int, number: int, *, root: Path = ROOT,
     progress: Callable[[str], None] | None = None,
 ) -> Brief:
-    issue = load_issue(conn, snapshot_id, number)
-    tokens = tokenize(issue.text)
-    if progress:
-        progress("Ranking code and documentation")
-    results = retrieve_terms(conn, snapshot_id, tokens, root=root)
-    if progress:
-        progress("Checking citations and preparing previews")
-    terms = set(tokens)
+    """Use the best ranked chunk per code file, matching the validation protocol."""
+    result = search(conn, snapshot_id, number, root=root, progress=progress or (lambda _: None))
+    issue = result.issue
+    terms = set(tokenize(issue.text))
+    files: dict[str, Citation] = {}
+    for hit in result.candidates:
+        if hit.location.path not in files:
+            files[hit.location.path] = cite(issue, hit, terms, result.reasons.get(hit.chunk_id, ""))
+        if len(files) == 5:
+            break
     return Brief(
-        issue,
-        tuple(cite(issue, hit, terms) for hit in results["code"]),
-        tuple(cite(issue, hit, terms) for hit in results["docs"]),
+        issue, tuple(files.values()), tuple(cite(issue, hit, terms) for hit in result.docs),
+        result.method, result.notice, result.omitted,
     )
 
 
@@ -89,7 +108,8 @@ def main() -> None:
     args = parser.parse_args()
     try:
         with connect() as conn:
-            brief = build_brief(conn, args.snapshot_id, args.issue_number)
+            brief = build_brief(conn, args.snapshot_id, args.issue_number,
+                                progress=lambda stage: print(stage, flush=True))
     except psycopg.Error as error:
         parser.exit(1, f"Database read failed ({error.sqlstate or type(error).__name__}).\n")
     except (OSError, ValueError) as error:
@@ -98,15 +118,23 @@ def main() -> None:
     issue = brief.issue
     print(f"{_display(issue.repository)} #{issue.number}  {_display(issue.title)}")
     print(f"Commit {issue.commit_sha}")
+    print(f"Code search: {brief.method} | Documentation: BM25")
+    if brief.notice:
+        print(brief.notice)
+    if brief.omitted:
+        print(f"Semantic query tokens omitted: {brief.omitted}. BM25 used the full issue.")
     for heading, citations in (("Code", brief.code), ("Documentation", brief.docs)):
         print(f"\n{heading}")
         if not citations:
-            print("No matching terms. Try another issue or check the indexed files.")
+            print("No matches. Try another issue or check the indexed files.")
         for item in citations:
             loc = item.match.location
             print(f"\n{_display(loc.path)} L{loc.start_line}-L{loc.end_line} "
-                  f"{_display(loc.label or '')}")
-            print("Matched terms in path or text:", _display(", ".join(item.keywords)))
+                  f"{_display(item.title)}")
+            if item.reason:
+                print(item.reason)
+            if item.keywords:
+                print("Matched terms in path or text:", _display(", ".join(item.keywords)))
             for number, line in enumerate(item.preview, item.preview_start):
                 print(f"{number:5} | {_display(line)}")
             print(item.url)

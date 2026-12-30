@@ -30,6 +30,25 @@ can be recovered from `caches/embeddings/` without running the model again.
 PostgreSQL resolves the ranked UUIDs against the requested snapshot. Inspect
 the printed commit, paths and line ranges in `ml/notebooks/08_dense_search.ipynb`.
 
+## Live contribution briefs
+
+After caching the Jina weights, run `python -m backend.index.pipeline OWNER/REPO`
+to index a public repository with the selected 480-token windows and 64-token
+overlap. To convert a known snapshot offline, use
+`python -m backend.index.pipeline --cached-id SNAPSHOT_ID`. This replaces
+the old Python boundaries in that snapshot using the original local ZIP.
+The repository, commit and issue cache stay unchanged. Use `--ast` for the
+original keyword-only boundaries. Opening a brief never reindexes PostgreSQL.
+
+Run `python -m backend.brief.first SNAPSHOT_ID ISSUE_NUMBER` or select the
+issue on the board. The first hybrid search builds local vectors and can take
+longer than subsequent requests. The web worker reuses one offline encoder
+and closes the Qdrant folder after each search. Avoid querying the same index
+from another process at the same time. If the model or vector store is
+unavailable the brief identifies the BM25 fallback. Documentation uses its
+own BM25 results. The shown code files come from the best chunk per path in
+the first 50 candidates. An excerpt can start or end partway through a line.
+
 ## Evaluation storage
 
 Migration 003 stores one run per method and sample. Record the dataset revision,

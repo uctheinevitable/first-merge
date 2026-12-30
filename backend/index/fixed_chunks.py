@@ -1,4 +1,4 @@
-"""Evaluation-only overlapping Python windows with original source coordinates."""
+"""Overlapping Python windows with original coordinates for live and historical search."""
 
 from bisect import bisect_right
 from collections.abc import Iterator, Mapping, Sequence

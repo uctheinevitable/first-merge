@@ -278,3 +278,17 @@ Run BM25 again on the selected fixed windows under method bm25_fixed. Keep
 the original BM25 run as the historical AST baseline. Use the same paired
 issues for all three methods and require the same encoder for dense and hybrid.
 The fixed keyword run uses the CPU tokenizer without loading neural weights.
+
+## Step 6.10 — Use hybrid retrieval for the five-file brief
+
+On 99 paired validation issues, fixed-window BM25 (run 6), Jina dense (run 7)
+and hybrid RRF (run 4) covered every target in 34, 55 and 60 top-five lists.
+Recall@5 was 39.83%, 65.42% and 69.51%. Choose hybrid for its observed file
+coverage. Its Acc@5 advantage over dense was 5.05 percentage points with a
+paired 95% interval of -2.02 to +12.12 points. All four hybrid versus dense
+quality intervals included zero. Median retrieval rose from 56.54 to 76.53 ms.
+These are resident-index measurements on the frozen validation subset.
+
+Keep BM25 as the offline fallback. Revisit dense candidates in Step 7 because
+their Recall@50 was 90.02% versus 87.51% for hybrid. Dense also had slightly
+higher MRR (0.6547 versus 0.6416). Reranking cannot restore omitted candidates.
