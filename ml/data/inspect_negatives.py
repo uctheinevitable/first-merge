@@ -3,6 +3,7 @@
 import argparse
 from dataclasses import asdict
 import json
+from pathlib import Path
 
 import duckdb
 
@@ -23,14 +24,19 @@ def mine_position(index: int) -> tuple[Case, str, MiningResult | None]:
     row = pilot[index - 1]
     path, _ = acquire(DATASETS[0])
     case, = cases_from_instances(path, [row])
+    return mine_case(path, case)
+
+
+def mine_case(path: Path, case: Case) -> tuple[Case, str, MiningResult | None]:
+    """Inspect a previously joined case without recomputing the entire pilot."""
     if case.error or not case.targets:
         return case, "", None
 
     from backend.index.embeddings import JinaEncoder
 
-    issue = issue_text(path, row)
+    issue = issue_text(path, case.instance)
     fixed = FixedChunks(JinaEncoder.load_tokenizer(offline=True))
-    return case, issue, mine(case, load_snapshot(row), fixed, issue)
+    return case, issue, mine(case, load_snapshot(case.instance), fixed, issue)
 
 
 def inspect_position(index: int) -> dict[str, object]:
