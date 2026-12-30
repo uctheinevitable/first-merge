@@ -258,6 +258,20 @@ and its own tokenizer for encoding. Isolate vector stores and cache records
 by model, revision, dimension and pooling recipe. Decide on the encoder after
 the complete paired comparison.
 
+## Step 6.9 — Keep Jina Code 0.5B for retrieval
+
+On 99 paired validation issues, Jina (run 4) ranked the first relevant file
+earlier on average than BGE Small (run 5). MRR was 0.6416 versus 0.4902.
+The paired 95% interval for Jina minus BGE was +0.0950 to +0.2143. Acc@5
+was 60.61% versus 54.55%, Recall@5 69.51% versus 64.36%, and candidate
+Recall@50 87.51% versus 85.30%. Those three difference intervals include zero.
+
+Prioritize early useful citations over BGE's lower costs. Jina used 1,020.33
+versus 83.34 MiB peak allocated VRAM, 45.62 versus 27.37 minutes indexing,
+and 76.53/104.99 versus 31.09/62.80 ms p50/p95. Jina truncated no passages
+and BGE truncated 88,985 of 117,320. The selected windows use Jina tokenization,
+so this decision applies to this pipeline. Jina weights are non-commercial.
+
 ## Step 6.10 — Match retrieval inputs
 
 Run BM25 again on the selected fixed windows under method bm25_fixed. Keep
