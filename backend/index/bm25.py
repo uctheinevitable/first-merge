@@ -62,6 +62,11 @@ def _build(rows: list[tuple[UUID, str]], folder: Path) -> SearchIndex:
     return SearchIndex(ids, model, False)
 
 
+def build_code_index(rows: list[tuple[UUID, str]], *, root: Path = ROOT) -> SearchIndex:
+    """Reuse the code cache when both retrievers share one set of snapshot rows."""
+    return _build(rows, root / "code")
+
+
 def build_indexes(
     conn: psycopg.Connection, snapshot_id: int, *, root: Path = ROOT
 ) -> dict[str, SearchIndex]:
