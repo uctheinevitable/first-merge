@@ -427,6 +427,7 @@ def evaluation_db(
     """Keep local audit files and development runs outside the route tests."""
     monkeypatch.setattr(evaluation, "connect", lambda: nullcontext(db))
     monkeypatch.setattr(evaluation, "CACHE", tmp_path)
+    monkeypatch.setattr(evaluation, "REPORTS", tmp_path)
     return db
 
 
@@ -510,6 +511,57 @@ def test_evaluation_audit_and_paging(evaluation_db: psycopg.Connection, tmp_path
     payload["sources"][0]["revision"] = "old"
     audit.write_text(json.dumps(payload), encoding="utf-8")
     assert "No matching local audit" in fetch("/evaluation")
+
+
+def test_evaluation_comparisons(evaluation_db: psycopg.Connection, tmp_path: Path) -> None:
+    """Sample data. The baseline filter must leave the paired experiment tables intact."""
+    import json
+    from database.queries.evaluation import Prediction, finish_run, save_result
+    from ml.data.split import Instance
+
+    run = evaluation_run(evaluation_db, count=1)
+    matches = (Prediction(UUID(int=1), "demo.py", 1, 2, 1.0),)
+    save_result(evaluation_db, run, Instance("demo/one", "demo__one-1", "a" * 40),
+                targets=("demo.py",), candidates=matches, final=matches, latency_ms=4.0)
+    finish_run(evaluation_db, run)
+    common = dict(scope="Frozen validation subset", manifest_sha256="b" * 64, expected=1,
+                  paired=1, paired_ids=["demo__one-1"], bootstrap_draws=2000)
+    scores = dict(acc_at_5=1, recall_at_5=1, mrr=1, candidate_recall_at_50=1,
+                  p50_ms=4, p95_ms=5, index_seconds=90, peak_mib=512)
+    bounds = {"acc_at_5": [-0.02, 0.12]}
+    runs = {"bm25": 6, "dense": 7, "hybrid": 4}
+    retrieval = dict(
+        common, runs=runs, model="jinaai/jina-code-embeddings-0.5b",
+        coverage={k: dict(saved=1, scored=1, unpaired=0) for k in runs},
+        metrics={k: scores for k in runs},
+        intervals_95={k: bounds for k in ("dense_minus_bm25", "hybrid_minus_bm25",
+                                         "hybrid_minus_dense")},
+    )
+    path = tmp_path / "retrieval-sample.json"
+    path.write_text(json.dumps(retrieval), encoding="utf-8")
+    for kind, left, right, a, b in (("chunking", "ast", "fixed", 3, 4),
+                                    ("embeddings", "jina", "bge", 4, 5)):
+        pair = {**common, "method": "hybrid", f"{right}_minus_{left}_95": bounds}
+        for name, number in ((left, a), (right, b)):
+            pair.update({name: scores, f"{name}_run": number, f"{name}_saved": 1,
+                         f"{name}_only_scored": []})
+        (tmp_path / f"{kind}-sample.json").write_text(json.dumps(pair), encoding="utf-8")
+
+    page = fetch("/evaluation?outcome=miss")
+    for text in ("Hybrid · Run 4", "Fixed 480/64 · Run 4", "BGE Small · Run 5",
+                 "1.50 min", "512.00 MiB", "-2.00 to +12.00", "No issues match"):
+        assert text in page
+    assert "Some comparisons are unavailable" not in page
+    pair["jina_run"] = 8
+    (tmp_path / "embeddings-sample.json").write_text(json.dumps(pair), encoding="utf-8")
+    page = fetch("/evaluation")
+    assert "BGE Small" not in page and "Fixed 480/64" in page
+    for change in ({"scope": "Partial paired subset only"}, {"manifest_sha256": "a" * 64},
+                   {"paired_ids": ["unknown"]}, {"metrics": {}}):
+        path.write_text(json.dumps(retrieval | change), encoding="utf-8")
+        assert "Retrieval experiments" not in fetch("/evaluation")
+    path.write_text("{", encoding="utf-8")
+    assert "BM25 baseline" in fetch("/evaluation")
 
 
 def test_evaluation_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -197,6 +197,18 @@ names. These are approximate, overlapping groups. No clue means no rule matched.
 
 ### Evaluation screen
 
+The retrieval, chunking and embedding tables read local JSON exports from
+`caches/benchmarks/evaluation/`. The latest complete Jina retrieval comparison
+matching the baseline manifest anchors the other two tables. They must share
+the hybrid run, its measurements and the paired issue IDs. A partial export
+cannot replace a complete one. If tables are missing, check the run IDs and
+repeat the comparison commands above using the same fixed-window Jina hybrid run.
+
+Expand the Acc@5 differences to check the direction and interval in percentage
+points. Index time is in minutes and peak GPU allocation is in MiB. The issue
+filters below the tables apply only to the original BM25 baseline. Check all
+three tables in both themes at 360 px, including the run labels on stacked rows.
+
 Open `/evaluation` to see the latest completed BM25 validation run. The page
 uses the same summary calculation as the notebook. It reads stored predictions
 and never starts a new evaluation. The optional audit comes from

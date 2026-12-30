@@ -5,6 +5,7 @@ import json
 
 import psycopg
 
+from backend.api.comparisons import METRICS, comparisons
 from database.connection import connect
 from ml.data.benchmarks import CACHE, DATASETS
 from ml.eval.report import report
@@ -19,6 +20,7 @@ FILTERS = {
     "miss": "Missed top 5", "no_target": "Excluded", "error": "Errors",
 }
 PAGE_SIZE = 10
+REPORTS = CACHE.parent / "benchmarks" / "evaluation"
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,8 @@ def dashboard(outcome: str, page: int) -> dict[str, object]:
     page = min(page, pages)
     start = (page - 1) * PAGE_SIZE
     return {
+        "tables": comparisons(REPORTS, str(data["manifest_sha256"]), {i.instance for i in items}),
+        "comparison_metrics": METRICS,
         "result": data, "audit": _audit(str(data["dataset_revision"])),
         "clue_labels": CLUE_LABELS, "filters": FILTERS, "counts": counts,
         "outcome": outcome, "page_number": page, "page_count": pages,

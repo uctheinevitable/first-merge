@@ -1,0 +1,47 @@
+{% if tables %}
+<section class="card stack">
+  <h2>Retrieval experiments</h2>
+  <p><strong>{{ tables[0].paired }} of {{ c.expected }} issues paired</strong> across the tables below.
+    Live briefs use hybrid search with Jina Code and fixed windows of 480 tokens with 64 tokens of overlap.</p>
+  <p>Latency measures search with the index ready. Index time is the total for paired issues.
+    A dash means no GPU measurement was recorded.</p>
+</section>
+{% for table in tables %}
+<section class="card stack">
+  <h3 id="experiment-{{ loop.index }}">{{ table.title }}</h3>
+  <table class="metrics" aria-labelledby="experiment-{{ loop.index }}">
+    <thead><tr>
+      <th scope="col">Metric</th>
+      {% for label, run, scores in table.columns %}
+      <th scope="col">{{ label }} · Run {{ run }}</th>
+      {% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for key, name, kind in comparison_metrics %}
+      <tr>
+        <th scope="row">{{ name }}</th>
+        {% for label, run, scores in table.columns %}
+        <td data-label="{{ label }} · Run {{ run }}">{{ value(scores[key], kind) }}</td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <details>
+    <summary>Acc@5 differences · 95% paired intervals</summary>
+    {% for label, low, high in table.intervals %}
+    <p><strong>{{ label }}</strong> {{ '%+.2f'|format(low * 100) }} to {{ '%+.2f'|format(high * 100) }} percentage points</p>
+    {% endfor %}
+    <p>Each interval uses 2,000 bootstrap samples of the same issues. An interval that includes zero leaves the direction of the difference uncertain.</p>
+  </details>
+</section>
+{% endfor %}
+{% endif %}
+{% if tables|length < 3 %}
+<section class="card stack">
+  <h2>Some comparisons are unavailable</h2>
+  <p>Check the completed run IDs with <code>python -m ml.eval.experiment --status</code>.
+    Regenerate the three-way retrieval report and the chunking and embedding reports with the same hybrid run.
+    Only complete exports matching the baseline validation manifest appear here.</p>
+</section>
+{% endif %}

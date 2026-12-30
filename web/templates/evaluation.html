@@ -1,11 +1,13 @@
 {% extends 'base.html' %}
 {% block title %}Evaluation{% endblock %}
-{% block context %}<span class="badge">BM25</span> SWE-bench · Validation subset{% endblock %}
-{% block action %}{% if result %}<a class="button primary" href="#issues">Review issues</a>{% endif %}{% endblock %}
+{% block context %}SWE-bench · Validation subset{% endblock %}
+{% block action %}{% if result %}<a class="button primary" href="#issues">Review baseline issues</a>{% endif %}{% endblock %}
 {% macro value(number, kind='percent') -%}
   {%- if number is none -%}—
   {%- elif kind == 'ms' -%}{{ '%.2f'|format(number) }} ms
   {%- elif kind == 'rank' -%}{{ '%.4f'|format(number) }}
+  {%- elif kind == 'minutes' -%}{{ '%.2f'|format(number / 60) }} min
+  {%- elif kind == 'memory' -%}{{ '%.2f'|format(number) }} MiB
   {%- else -%}{{ '%.2f'|format(number * 100) }}%
   {%- endif -%}
 {%- endmacro %}
@@ -48,6 +50,7 @@
 {% else %}
   {% set m = result.scored_metrics %}
   {% set c = result.coverage %}
+  {% include 'comparisons.html' %}
   <section class="card stack">
     <div class="between">
       <h2>BM25 baseline</h2>
