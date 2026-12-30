@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from backend.index.documentation_chunks import DocumentationSection, chunk_documentation
+from backend.index.fixed_chunks import FixedChunks, VERSION as FIXED_VERSION
 from backend.index.python_chunks import PythonChunk, chunk_python
 from backend.ingest.github import GitHubError
 from backend.ingest.snapshot import fetch_snapshot
@@ -96,19 +97,21 @@ def _load(target: Path, path: str, commit_sha: str, python: bool) -> list[Source
 
 
 def cached_chunks(
-    repository_id: int, commit_sha: str, path: str, data: bytes, *, root: Path = ROOT
+    repository_id: int, commit_sha: str, path: str, data: bytes, *, root: Path = ROOT,
+    fixed: FixedChunks | None = None,
 ) -> FileChunks:
     """Cache successful parses, including files with no definitions."""
     suffix = PurePosixPath(path).suffix.lower()
     if suffix not in VERSIONS:
         raise ValueError(f"Unsupported source path {ascii(path)}")
-    version = VERSIONS[suffix]
+    # A fixed-window experiment must never consume an AST cache entry.
+    version = FIXED_VERSION if fixed is not None and suffix == ".py" else VERSIONS[suffix]
     digest = sha256(data).hexdigest()
     target = root / version / f"{digest}.cache"
     sources = _load(target, path, commit_sha, suffix == ".py")
     cached = sources is not None
     if sources is None:
-        parse = chunk_python if suffix == ".py" else chunk_documentation
+        parse = (fixed or chunk_python) if suffix == ".py" else chunk_documentation
         sources = list(parse(path, commit_sha, data))
         _save(target, sources)
     chunks = tuple(_identify(repository_id, source) for source in sources)

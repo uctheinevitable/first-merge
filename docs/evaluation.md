@@ -62,6 +62,75 @@ Treat the size and time extrapolations as planning estimates. The temporary
 index is discarded per snapshot. ZIPs remain cached. Check the PostgreSQL
 volume separately if it differs from the workspace drive.
 
+### Single-repository hybrid pilot
+
+Run `python -m ml.eval.dense_pilot --index 1 --batch-size 4` and then repeat
+with `--batch-size 1`. Run one worker at a time. The pilot needs cached dataset
+splits, the frozen manifest, the original ZIP and the pinned local Jina weights.
+The test split is used only to reproduce overlap exclusions. The pilot saves
+one JSON file per invocation under `caches/benchmarks/evaluation/`. Review
+`ml/notebooks/10_dense_pilot.ipynb` with the Anaconda base kernel.
+
+Fresh parsing includes PostgreSQL writes and reading the ordered inputs.
+Only code is ranked. Vector build time includes the embedding cache and local
+Qdrant writes. Search time includes query encoding, BM25, dense ranking, RRF
+and citations with both indexes open. Model loading is reported separately.
+Step 5 also built a documentation BM25 index, so compare build phases with care.
+
+The scratch schema in firstmerge_test rolls back and temporary indexes are
+discarded. Disk figures use file lengths and allocated PostgreSQL table sizes.
+Peak allocated CUDA bytes include the loaded model. CPU runs report null.
+Use the serial projection for planning only. Compare required space with free
+space on both volumes before bulk work. No pilot updates the live board or
+the completed validation summaries.
+
+### Resumable dense and hybrid validation
+
+Apply migration 004 with `python -m database.migrate`. Close GPU notebook
+kernels and use one evaluation worker at a time. The vector runner uses the
+cached split, ZIPs and weights. Keep the BM25 baseline and pilot workers idle.
+
+1. Start one trial with `python -m ml.eval.experiment --start hybrid --limit 1`.
+   Use `dense` for a separate cosine-only trial. Each start creates a new run.
+2. Check `python -m ml.eval.experiment --status`. A bounded trial stays
+   running in PostgreSQL while the CLI exits. The limit counts newly saved
+   positions, including exclusions. The full sample size stays fixed.
+3. Use `python -m ml.eval.experiment --resume RUN_ID --limit 1`, replacing
+   RUN_ID with the printed integer. Omit the limit only for a full continuation.
+   The runner checks the sample, query digest, settings and hardware. A completed
+   run only regenerates its report. An interrupted search stays pending.
+
+The JSON summary in `caches/benchmarks/evaluation/experiment-RUN_ID.json`
+reflects the last successful CLI exit. PostgreSQL holds the durable progress.
+Use `--status` after interruption. The runner reuses passage embeddings within
+one run under `caches/experiments/RUN_ID/embeddings/`. Qdrant and source tables
+are rebuilt in scratch storage per commit. A retry can reuse vectors written
+before interruption. Interpret indexing time alongside the encoded count.
+Do not compare partial quality summaries to the complete BM25 validation run.
+
+### Paired chunking experiment
+
+Use the existing hybrid AST run or start one with `--start hybrid --chunking ast`.
+Run `python -m ml.eval.experiment --start hybrid --chunking fixed --limit 2`
+once. Check both IDs with `python -m ml.eval.experiment --status`. Use
+`--resume RUN_ID` separately for each unfinished run. Resume reads its saved
+chunker version. Keep a single worker active.
+
+Run `python -m ml.eval.chunking --ast AST_ID --fixed FIXED_ID` with the two
+numeric IDs. Inspect the newest saved table in `ml/notebooks/11_chunking.ipynb`.
+The comparison pairs scored issue IDs and verifies original paths, commits,
+hardware and settings. Inspect unmatched IDs before interpreting partial data.
+The complete comparison resamples paired issues with replacement 2,000 times
+using seed 42. Percentile intervals report fixed minus AST. These intervals
+describe the validation subset and do not account for repository clustering.
+
+Fixed windows use the pinned Jina tokenizer, 480 source tokens and 64 tokens
+of overlap. Character offsets preserve inclusive line citations even for a
+window ending inside a line. Both methods encode path-prefixed passages with
+the same 512-token cap. AST indexes definitions, while windows can cover
+imports, comments, module statements and decodable files that fail AST parsing.
+Check skipped files, truncation and chunk counts alongside quality and cost.
+
 ### BM25 validation baseline
 
 Run `python -m ml.eval.baseline` only to start a new experiment. Run one worker

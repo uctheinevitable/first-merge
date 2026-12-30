@@ -1,5 +1,7 @@
-"""Evaluate one pre-fix snapshot without exposing benchmark labels to BM25."""
+"""Isolate a pre-fix snapshot and evaluate BM25 without exposing benchmark labels."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +12,8 @@ import duckdb
 import psycopg
 
 from backend.index.bm25 import SearchIndex, build_indexes
-from backend.index.pipeline import index_snapshot
+from backend.index.fixed_chunks import FixedChunks
+from backend.index.pipeline import IndexResult, index_snapshot
 from backend.index.tokenizer import tokenize
 from backend.ingest.snapshot import Snapshot
 from backend.retrieve.bm25 import rank
@@ -64,10 +67,12 @@ def _search(
     return tuple(result)
 
 
-def measure(
-    conn: psycopg.Connection, instance: Instance, snapshot: Snapshot, text: str, *, root: Path,
-) -> Measurement:
-    """Build fresh indexes in a rollback-only schema, then time one code search."""
+@contextmanager
+def scratch_snapshot(
+    conn: psycopg.Connection, instance: Instance, snapshot: Snapshot, *, root: Path,
+    fixed: FixedChunks | None = None,
+) -> Iterator[tuple[Path, IndexResult, float]]:
+    """Yield temporary storage, parsed rows and start time. Roll back even on failure."""
     if conn.info.dbname != "firstmerge_test":
         raise ValueError("Historical indexing requires firstmerge_test")
     if snapshot.commit_sha != instance.base_commit.lower():
@@ -84,7 +89,15 @@ def measure(
         # and unrelated warnings visible, and restore the filters before ranking.
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message=".*invalid escape sequence", category=SyntaxWarning)
-            stored = index_snapshot(conn, instance.repo, snapshot, cache_root=cache / "chunks")
+            stored = index_snapshot(conn, instance.repo, snapshot, cache_root=cache / "chunks", fixed=fixed)
+        yield cache, stored, start
+
+
+def measure(
+    conn: psycopg.Connection, instance: Instance, snapshot: Snapshot, text: str, *, root: Path,
+) -> Measurement:
+    """Build fresh indexes in a rollback-only schema, then time one code search."""
+    with scratch_snapshot(conn, instance, snapshot, root=root) as (cache, stored, start):
         indexes = build_indexes(conn, stored.snapshot_id, root=cache / "bm25")
         indexing = perf_counter() - start
         if benchmark.counts(conn, stored.snapshot_id) != (stored.files, stored.chunks, stored.sections):

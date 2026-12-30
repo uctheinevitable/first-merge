@@ -8,6 +8,7 @@ import psycopg
 
 from backend.index.chunk_cache import ROOT, FileChunks, cached_chunks
 from backend.index.documentation_chunks import DocumentationSourceError
+from backend.index.fixed_chunks import FixedChunks
 from backend.index.python_chunks import PythonChunk, PythonSourceError
 from backend.ingest.github import GitHubError
 from backend.ingest.snapshot import Snapshot, fetch_snapshot
@@ -46,9 +47,10 @@ def _write_file(
 
 
 def index_snapshot(
-    conn: psycopg.Connection, full_name: str, snapshot: Snapshot, *, cache_root: Path = ROOT
+    conn: psycopg.Connection, full_name: str, snapshot: Snapshot, *, cache_root: Path = ROOT,
+    fixed: FixedChunks | None = None,
 ) -> IndexResult:
-    """Stream one file at a time. Database changes become visible together."""
+    """Stream files atomically. Live indexing keeps the default AST boundaries."""
     repo_id, sha = snapshot.repository_id, snapshot.commit_sha
     files = chunks = sections = hits = unchanged = 0
     skipped: list[str] = []
@@ -57,7 +59,7 @@ def index_snapshot(
         previous = sql.existing_files(conn, snapshot_id)
         for path, data in snapshot.files():
             try:
-                result = cached_chunks(repo_id, sha, path, data, root=cache_root)
+                result = cached_chunks(repo_id, sha, path, data, root=cache_root, fixed=fixed)
             except (PythonSourceError, DocumentationSourceError) as error:
                 skipped.append(str(error))
                 continue

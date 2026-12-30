@@ -203,3 +203,34 @@ across snapshots but prevents shared chunk IDs from overwriting membership.
 Use the same path and content as BM25. Store only UUIDs and vectors in Qdrant,
 then resolve citations against the selected PostgreSQL snapshot. Break cosine
 ties by UUID, extending the search when a tie crosses the requested cutoff.
+
+## Step 6.5 — Reciprocal Rank Fusion
+
+Start with equal weights and k = 60. BM25 and cosine scores have different
+scales, so use one-based ranks and discard score gaps. Retrieve up to 50 code
+chunks per method from the same snapshot rows. Keep the best 50 fused UUIDs
+with UUID tie-breaking before file deduplication. These settings are provisional
+until the validation comparison. The display limit only affects printed rows.
+
+## Step 6.6 — Historical hybrid pilot
+
+Use the first frozen position and fresh temporary indexes per batch size.
+Measure actual local Qdrant build cost before projecting a bulk run. Keep pilot
+evidence in separate JSON files so timing trials cannot replace a validation
+summary. The cost estimate assumes serial cold builds with no cross-issue reuse.
+
+## Step 6.7 — Resumable vector experiments
+
+Start with batch 4. On frozen position 1 it indexed in 157.36 s versus 181.49 s
+for batch 1, with the same first five files and about 54 MiB more peak VRAM.
+Keep the 512-token limit for now and record truncation per issue. Reuse passage
+embeddings within one run, isolate new runs, and rebuild Qdrant per snapshot.
+Commit measurements and rankings together. Require explicit run IDs to resume
+so a changed configuration cannot silently start another long experiment.
+
+## Step 6.8 — Chunking comparison protocol
+
+Keep the AST hybrid configuration and vary only Python chunking. Use 480 Jina
+source tokens with 64 tokens of overlap, leaving nominal space for the prompt
+and path. Compare paired issue outcomes and report the change in coverage,
+including module-level text. Retain AST for live indexing pending full results.

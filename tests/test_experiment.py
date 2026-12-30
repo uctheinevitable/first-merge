@@ -1,0 +1,139 @@
+"""Sample data for vector experiment recovery in rollback-only PostgreSQL fixtures."""
+
+from dataclasses import replace
+from unittest.mock import Mock
+from uuid import UUID
+
+import psycopg
+import pytest
+import torch
+
+from database.queries import experiments as sql
+from database.queries.evaluation import Prediction
+from ml.data.history import Case
+from ml.data.patches import Change
+from ml.data.split import Instance
+from ml.eval.checkpoints import execute, settings
+from ml.eval.chunking import Evidence, compare, paired_intervals
+from ml.eval.dense_harness import PassageStats, Trial
+from ml.eval.metrics import IssueScore
+from ml.eval.report import report
+
+
+CASES = [
+    Case(Instance("demo/project", "demo-1", "a" * 40), (Change("a.py", None),)),
+    Case(Instance("demo/project", "demo-2", "b" * 40), ()),
+    Case(Instance("demo/project", "demo-3", "c" * 40), (Change("b.py", None),)),
+]
+TEXTS = {case.instance.instance_id: "sample query" for case in CASES}
+
+
+@pytest.fixture
+def encoder() -> Mock:
+    stub = Mock()
+    stub.model.device = torch.device("cpu")
+    stub.model.dtype = torch.float32
+    return stub
+
+
+@pytest.fixture
+def trial() -> Trial:
+    return Trial(
+        files=1, sections=0, skipped=0, passages=PassageStats(1, 1, 1, 1, 2),
+        parse_seconds=1, bm25_seconds=0, vector_seconds=2, search_ms=15,
+        query_tokens=10, query_omitted=0, bm25_hits=0, dense_hits=1, shared=0,
+        peak_allocated_bytes=None, storage_bytes={"qdrant": 100},
+        predictions=(Prediction(UUID(int=1), "a.py", 2, 3, 0.5),),
+    )
+
+
+def test_limit_resume_and_completed_replay(
+    db: psycopg.Connection, encoder: Mock, trial: Trial,
+) -> None:
+    config = settings("dense", encoder, TEXTS, "a" * 64)
+    evaluate = Mock(return_value=trial)
+    first = execute(db, CASES, config, evaluate, limit=1)
+    run = int(str(first["run_id"]))
+    assert sql.status(db) == [(run, "dense", "running", 1, 3)]
+    assert sql.saved_ids(db, run) == {"demo-1"}
+    with pytest.raises(ValueError, match="BM25"):
+        report(db, run)
+    final = execute(db, CASES, config, evaluate, resume=run)
+    assert final["coverage"] == {
+        "expected": 3, "saved": 3, "scored": 2, "no_target": 1, "errors": 0, "pending": 0,
+    }
+    assert final["measurements"] == {
+        "index_seconds": 6, "peak_bytes": None, "chunks": 2, "encoded": 2,
+        "truncated": 2, "query_tokens_omitted": 0,
+    }
+    assert execute(db, CASES, config, evaluate, resume=run) == final
+    assert [call.args[1] for call in evaluate.call_args_list] == [CASES[0], CASES[2]]
+
+
+def test_changed_query_cannot_resume(db: psycopg.Connection, encoder: Mock, trial: Trial) -> None:
+    config = settings("hybrid", encoder, TEXTS, "a" * 64)
+    result = execute(db, CASES, config, Mock(return_value=trial), limit=1)
+    changed = settings("hybrid", encoder, {**TEXTS, "demo-3": "new query"}, "a" * 64)
+    with pytest.raises(ValueError, match="Incompatible"):
+        execute(db, CASES, changed, Mock(), resume=int(str(result["run_id"])))
+
+
+def test_failed_measurement_rolls_back_both_rankings(
+    db: psycopg.Connection, encoder: Mock, trial: Trial,
+) -> None:
+    config = settings("dense", encoder, TEXTS, "a" * 64)
+    broken = replace(trial, peak_allocated_bytes=-1)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        execute(db, CASES, config, Mock(return_value=broken))
+    run, _, state, saved, _ = sql.status(db)[0]
+    assert (state, saved) == ("running", 0)
+    assert db.execute("SELECT count(*) FROM retrieval_predictions").fetchone() == (0,)
+    execute(db, CASES, config, Mock(return_value=trial), resume=run, limit=1)
+    assert sql.saved_ids(db, run) == {"demo-1"}
+
+
+def test_interruption_retries_only_pending_work(
+    db: psycopg.Connection, encoder: Mock, trial: Trial,
+) -> None:
+    config = settings("hybrid", encoder, TEXTS, "a" * 64)
+    with pytest.raises(KeyboardInterrupt):
+        execute(db, CASES, config, Mock(side_effect=[trial, KeyboardInterrupt()]))
+    run = sql.status(db)[0][0]
+    assert sql.saved_ids(db, run) == {"demo-1", "demo-2"}
+    retry = Mock(return_value=trial)
+    execute(db, CASES, config, retry, resume=run)
+    retry.assert_called_once_with(run, CASES[2])
+
+
+def test_chunking_comparison_preserves_ast_resume_and_pairs_only_scored_rows(
+    db: psycopg.Connection, encoder: Mock, trial: Trial,
+) -> None:
+    ast = settings("hybrid", encoder, TEXTS, "a" * 64)
+    fixed = settings("hybrid", encoder, TEXTS, "a" * 64, fixed=True)
+    evaluator = Mock(return_value=trial)
+    left = execute(db, CASES, ast, evaluator, limit=1)
+    right = execute(db, CASES, fixed, evaluator)
+    a, b = int(str(left["run_id"])), int(str(right["run_id"]))
+    partial = compare(db, a, b)
+    assert partial["paired_ids"] == ["demo-1"]
+    assert partial["fixed_only_scored"] == ["demo-3"]
+    assert partial["bootstrap_draws"] == 0
+    with pytest.raises(ValueError, match="Incompatible"):
+        execute(db, CASES, fixed, evaluator, resume=a)
+    execute(db, CASES, settings("hybrid", encoder, TEXTS, "a" * 64), evaluator, resume=a)
+    complete = compare(db, a, b)
+    assert complete["paired"] == 2 and complete["bootstrap_draws"] == 2000
+    assert complete["ast"] == complete["fixed"]
+    with pytest.raises(ValueError, match="matching fixed"):
+        compare(db, a, a)
+
+
+def test_paired_bootstrap_uses_fixed_minus_ast_and_shared_positions() -> None:
+    first = Evidence(IssueScore(1, 0, 0, None, 10), 1.0, None, 1, 0, 0)
+    second = replace(first, score=IssueScore(1, 1, 1, 1, 15))
+    intervals = paired_intervals([first], [second], draws=20)
+    assert intervals["acc_at_5"] == [1.0, 1.0]
+    assert intervals["p50_ms"] == [5.0, 5.0]
+    assert "peak_mib" not in intervals
+    identical = paired_intervals([first, second], [first, second], draws=20)
+    assert all(bounds == [0.0, 0.0] for bounds in identical.values())
