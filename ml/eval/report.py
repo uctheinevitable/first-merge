@@ -21,14 +21,14 @@ def clues(text: str) -> list[str]:
     return [name for name, pattern in CLUES.items() if pattern.search(text)] or ["no_clue"]
 
 
-def report(conn: psycopg.Connection, run_id: int) -> dict[str, object]:
+def report(conn: psycopg.Connection, run_id: int, *, method: str = "bm25") -> dict[str, object]:
     """Return coverage for every position and quality only for measured searches."""
     run = conn.execute("""
         SELECT status, expected_count, manifest_sha256, settings, seed, dataset_revision
-        FROM evaluation_runs WHERE id = %s AND split_name = 'validation' AND method = 'bm25'
-    """, (run_id,)).fetchone()
+        FROM evaluation_runs WHERE id = %s AND split_name = 'validation' AND method = %s
+    """, (run_id, method)).fetchone()
     if run is None:
-        raise ValueError("Unknown BM25 validation run")
+        raise ValueError(f"Unknown {method.upper()} validation run")
     status, expected, digest, settings, seed, revision = run
     rows = conn.execute("""
         SELECT instance_id, repository, outcome, reason, cardinality(target_paths),

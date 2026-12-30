@@ -13,7 +13,7 @@
 | Code | `chunks`, `documentation_sections` |
 | GitHub | `issues`, `pull_requests`, `issue_pr_links` |
 | Contribution | `contributions`, `contribution_history`, `briefs` |
-| Evaluation | `evaluation_runs`, `evaluation_results`, `retrieval_predictions` |
+| Evaluation | `evaluation_runs`, `evaluation_results`, `retrieval_predictions`, `retrieval_measurements` |
 | Operations | `llm_calls`, `model_pricing`, `indexing_jobs` |
 
 ## Local dense code search
@@ -36,6 +36,12 @@ Migration 003 stores one run per method and sample. Record the dataset revision,
 manifest SHA-256, seed and hardware. Include chunker version, retrieval depth,
 model revisions and checkpoint when applicable in the settings JSON object.
 Keep credentials, issue text and patch content out of run metadata.
+
+Migration 004 adds one optional measurement row per scored vector result.
+The runner commits indexing time, peak CUDA allocations, token truncation
+and scratch usage alongside the result and both rankings. An older BM25 run
+has no measurement row. CPU peak CUDA usage is null. Per-run embedding files
+are retained outside the scratch folder and excluded from scratch byte totals.
 
 Use `database/queries/evaluation.py` to write one outcome per instance. Pass
 distinct original target paths and ranked chunks in best-first order. Keep both
