@@ -353,3 +353,22 @@ Choose the covering window with the most context on its shorter side in lines,
 breaking ties by earlier token position. Line numbers cannot locate a change
 within a long split line. Keep every affected scope as evidence but emit each
 path and window once per issue so shared inputs do not receive extra weight.
+
+## Step 8.4 — Mine negatives after scoring the full snapshot
+
+Rank pre-fix Python windows using issue text alone. Scan positive BM25 scores
+in rank order, including beyond rank 50 when needed. Reject every modified
+path and exact copies of positive or already selected code. Allow distinct
+windows from the same untouched file. Share seven competitors across the
+issue's positives. Exclude shortfalls to avoid padding with zero-score hits.
+This can reduce coverage on small projects. Untouched files may still be
+relevant because the labels reflect where the historical repair was made.
+
+## Step 8.5 — Keep the positive at index zero
+
+Each group starts with one verified positive followed by seven negatives
+in BM25 order. BGE scores each pair independently, so a fixed target keeps
+the loss simple without exposing position to the model. Pass only the full
+issue and the original path plus code to the tokenizer. Keep edit evidence,
+labels and mining scores separate. Revisit ordering if candidates are ever
+encoded together.
