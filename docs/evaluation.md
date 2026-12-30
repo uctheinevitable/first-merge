@@ -251,6 +251,25 @@ are progress checks only. Per-issue measurement details retain search and
 reranking milliseconds and omitted tokens in final rank order. Live briefs
 continue to use hybrid retrieval.
 
+### Paired reranker failure analysis
+
+Run `python -m ml.eval.rerank_analysis --run 8` for the completed hybrid
+reranking experiment. The audit reads PostgreSQL without running either model.
+It verifies the two citation orders, BGE input positions, stored final metrics
+and combined times before publishing `rerank-analysis-8.json` locally.
+Review `ml/notebooks/17_rerank_analysis.ipynb` with the Anaconda base kernel.
+
+Each scored issue either kept, lost, gained or missed full top-five coverage
+in both orders. Gains minus losses give the net change in covered issues.
+Individual files can move in opposite directions within one issue. Missing
+candidate paths and retrieved paths below rank five can coexist.
+
+Intervals use 2,000 paired issue resamples with seed 42, after minus before.
+They describe this validation subset without adjusting for repository clustering
+or multiple comparisons. Clue groups overlap. Token omissions and skipped
+files identify cases to inspect. They cannot establish a cause. In particular,
+the embedding truncation count does not measure BGE pair truncation.
+
 ### BM25 validation baseline
 
 Run `python -m ml.eval.baseline` only to start a new experiment. Run one worker

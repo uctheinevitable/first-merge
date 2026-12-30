@@ -292,3 +292,25 @@ These are resident-index measurements on the frozen validation subset.
 Keep BM25 as the offline fallback. Revisit dense candidates in Step 7 because
 their Recall@50 was 90.02% versus 87.51% for hybrid. Dense also had slightly
 higher MRR (0.6547 versus 0.6416). Reranking cannot restore omitted candidates.
+
+## Step 7.1 — Evaluate the cross-encoder separately from live search
+
+Use [BAAI/bge-reranker-base](https://huggingface.co/BAAI/bge-reranker-base/commit/2cfc18c9415c912f9d8155881c133215df768a70)
+to score each issue and code passage together. This adds a model evaluation
+per pair, so the pilot batches four pairs at a time. Sort by descending raw
+logit and preserve retrieval order for ties. Logits express relative relevance
+within an issue and have no calibrated probability interpretation.
+
+Share 512 tokens between the two inputs and special tokens. Trim the longer
+input first and count omissions on each side so failure analysis can distinguish
+missing issue context from missing code. Keep hybrid retrieval unchanged while
+we measure the effect of reranking on quality and latency.
+
+## Step 7.5 — Retain hybrid order for live briefs
+
+On Run 8's 99 scored validation issues, pretrained BGE reduced full top-five
+coverage from 60 to 44 issues and Recall@5 from 69.51% to 54.23%. MRR fell
+from 0.6416 to 0.4720. Median search time rose from 39.06 to 428.97 ms.
+Both orders had 87.51% candidate Recall@50. One position had no eligible target.
+Keep hybrid order in live briefs and retain BGE as a training baseline.
+This decision covers the tested hybrid shortlist and pretrained model only.

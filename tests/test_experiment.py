@@ -23,6 +23,7 @@ from ml.eval.dense_harness import PassageStats, Trial
 from ml.eval.embedding_comparison import compare as compare_embeddings
 from ml.eval.metrics import IssueScore
 from ml.eval.report import report
+from ml.eval.rerank_analysis import analyze, diagnose
 from ml.eval.rerank_validation import rerank, with_reranker
 from ml.eval.retrieval_comparison import compare as compare_retrieval
 
@@ -78,6 +79,8 @@ def test_reranked_resume_preserves_both_orders(
     first = execute(db, CASES, config, evaluate, limit=1)
     run = int(str(first["run_id"]))
     assert sql.status(db) == [(run, f"{method}_reranked", "running", 1, 3)]
+    with pytest.raises(ValueError, match="completed reranking"):
+        analyze(db, run)
     model.model.dtype = torch.bfloat16
     with pytest.raises(ValueError, match="Incompatible"):
         execute(db, CASES, with_reranker(base, model), evaluate, resume=run)
@@ -94,6 +97,30 @@ def test_reranked_resume_preserves_both_orders(
         SELECT details->'omissions_by_final_rank'->0->>'code'
         FROM retrieval_measurements ORDER BY result_id
     """).fetchall() == [("4",), ("4",)]
+    audit = analyze(db, run)
+    assert audit["before"] == before and audit["after"] == after
+    assert audit["transitions"] == {"kept": 1, "lost": 0, "gained": 0, "missed_both": 1}
+    assert audit["excluded"] == {"demo-2": "no_target"}
+    counts = audit["issue_counts"]
+    assert isinstance(counts, dict) and counts["bge_target_code_trimmed"] == 1
+    intervals = audit["intervals_95"]
+    assert isinstance(intervals, dict) and intervals["candidate_recall_at_50"] == [0, 0]
+    # A path still matches the repair labels even if its citation was corrupted.
+    db.execute("UPDATE retrieval_predictions SET end_line = end_line + 1 WHERE stage = 'final'")
+    with pytest.raises(ValueError, match="citation"):
+        analyze(db, run)
+
+
+def test_file_movements_and_full_coverage_are_distinct() -> None:
+    before = ["fix", "fix", "a", "b", "c", "d", "other"]
+    after = ["a", "b", "c", "d", "other", "fix", "fix"]
+    assert diagnose(["fix"], before, after)["transition"] == "lost"
+    assert diagnose(["fix"], after, before)["transition"] == "gained"
+    partial = diagnose(["fix", "other", "absent"], before, after)
+    assert partial["transition"] == "missed_both"
+    assert partial["demoted"] == partial["below_top_five"] == ["fix"]
+    assert partial["promoted"] == ["other"]
+    assert partial["missing_from_candidates"] == ["absent"]
 
 
 def test_limit_resume_and_completed_replay(
