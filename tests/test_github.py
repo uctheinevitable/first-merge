@@ -24,6 +24,65 @@ def reply(data: object, status: int = 200, **headers: str) -> Mock:
     return response
 
 
+@pytest.mark.parametrize("location", [
+    "https://api.github.com/repositories/42", "/repos/current/project",
+])
+def test_moved_repository_uses_canonical_commit_path(http: Mock, location: str) -> None:
+    sha = "a" * 40
+    http.getresponse.side_effect = [
+        reply({}, 301, Location=location),
+        reply({"visibility": "public", "id": 42, "full_name": "current/project"}),
+        reply({"sha": sha}),
+    ]
+    target = github.GitHubClient().snapshot_target("old/project", base_commit=sha)
+    assert target == (42, sha, "current/project")
+    assert [call.args[1] for call in http.request.call_args_list] == [
+        "/repos/old/project", location.removeprefix("https://api.github.com"),
+        f"/repos/current/project/commits/{sha}",
+    ]
+
+
+@pytest.mark.parametrize("location", [
+    "", "http://api.github.com/repositories/42", "https://api.github.com.example.org/repositories/42",
+    "//example.org/repos/current/project", "/repos/current/..", "/user", "/repositories/42?x=1",
+])
+def test_untrusted_redirect_stops_before_second_request(http: Mock, location: str) -> None:
+    http.getresponse.return_value = reply({}, 301, Location=location)
+    with pytest.raises(github.GitHubError, match="redirect"):
+        github.GitHubClient().repository("old/project")
+    assert http.request.call_count == 1
+
+
+def test_repeated_redirect_stops(http: Mock) -> None:
+    http.getresponse.return_value = reply({}, 301, Location="/repositories/42")
+    with pytest.raises(github.GitHubError, match="Repeated"):
+        github.GitHubClient().repository("old/project")
+    assert http.request.call_count == 2
+
+
+@pytest.mark.parametrize("metadata", [
+    {"visibility": "private", "id": 42, "full_name": "current/project"},
+    {"visibility": "public", "id": 43, "full_name": "current/project"},
+    {"visibility": "public", "id": 42, "full_name": "current/../other"},
+    {"visibility": "public", "id": 42},
+])
+def test_redirect_requires_matching_public_metadata(http: Mock, metadata: dict[str, object]) -> None:
+    http.getresponse.side_effect = [reply({}, 301, Location="/repositories/42"), reply(metadata)]
+    with pytest.raises(github.GitHubError):
+        github.GitHubClient().snapshot_ref("old/project", base_commit="a" * 40)
+    assert http.request.call_count == 2
+
+
+def test_moved_repository_still_requires_original_sha(http: Mock) -> None:
+    http.getresponse.side_effect = [
+        reply({}, 301, Location="/repositories/42"),
+        reply({"visibility": "public", "id": 42, "full_name": "current/project"}),
+        reply({"sha": "b" * 40}),
+    ]
+    with pytest.raises(github.GitHubError, match="different historical commit"):
+        github.GitHubClient().snapshot_ref("old/project", base_commit="a" * 40)
+
+
 def test_pages_skip_pull_requests(http: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GITHUB_TOKEN", "sample-token")
     http.getresponse.side_effect = [

@@ -16,6 +16,18 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 type Record = dict[str, Any]
 
+_NAME = r"[A-Za-z0-9-]+/(?!\.{1,2}$)[A-Za-z0-9_.-]+"
+
+
+def _redirect(path: str, location: str) -> str:
+    """Accept only a GitHub repository metadata move, never an arbitrary URL."""
+    target = location.removeprefix("https://api.github.com")
+    if not re.fullmatch(rf"/repos/{_NAME}", path) or not re.fullmatch(
+        rf"/(?:repositories/[1-9][0-9]*|repos/{_NAME})", target
+    ):
+        raise GitHubError("Unexpected GitHub repository redirect.")
+    return target
+
 
 class GitHubError(Exception):
     """Safe to show without exposing credentials or response bodies."""
@@ -60,8 +72,9 @@ class GitHubClient:
 
     def _get(self, path: str) -> tuple[Any, str]:
         attempt = 0
+        redirected = False
         while True:
-            # Fixed host and no redirects keep credentials on api.github.com.
+            # Only the request path can change. The token stays on this fixed host.
             conn = HTTPSConnection("api.github.com", timeout=20)
             try:
                 conn.request("GET", path, headers=self._headers)
@@ -73,6 +86,12 @@ class GitHubClient:
             finally:
                 conn.close()
 
+            if response.status == 301:
+                if redirected:
+                    raise GitHubError("Repeated GitHub repository redirect.")
+                path = _redirect(path, headers.get("location", ""))
+                redirected = True
+                continue
             delay = _delay(response.status, headers, body, attempt)
             if delay is not None:
                 if attempt == 2 or delay > 120:
@@ -83,36 +102,54 @@ class GitHubClient:
             if response.status != 200:
                 raise GitHubError(f"GitHub request failed (HTTP {response.status}).")
             try:
-                return json.loads(body), headers.get("link", "")
+                data = json.loads(body)
             except (ValueError, RecursionError):
                 raise GitHubError("GitHub returned invalid JSON.") from None
+            if redirected:
+                if not isinstance(data, dict) or not data.get("full_name"):
+                    raise GitHubError("Missing redirected GitHub repository name.")
+                if path.startswith("/repositories/") and path != f"/repositories/{data.get('id')}":
+                    raise GitHubError("Redirected GitHub repository ID mismatch.")
+                if path.startswith("/repos/") and path.casefold() != f"/repos/{data['full_name']}".casefold():
+                    raise GitHubError("Redirected GitHub repository name mismatch.")
+            return data, headers.get("link", "")
 
     def repository(self, full_name: str) -> Record:
         """Accept owner/repo, never a caller-supplied API URL."""
-        if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", full_name) or (
-            full_name.split("/")[-1] in {".", ".."}
-        ):
+        if not re.fullmatch(_NAME, full_name):
             raise GitHubError("Expected a GitHub repository in owner/repo format.")
         repo, _ = self._get(f"/repos/{full_name}")
         if not isinstance(repo, dict) or repo.get("visibility") != "public":
             raise GitHubError("Only public GitHub repositories are supported.")
+        canonical = repo.get("full_name", full_name)
+        if not isinstance(canonical, str) or not re.fullmatch(_NAME, canonical):
+            raise GitHubError("Invalid canonical GitHub repository name.")
         return repo
 
     def snapshot_ref(self, full_name: str, *, base_commit: str | None = None) -> tuple[int, str]:
+        """Keep the ID and SHA interface for callers that do not download archives."""
+        repo_id, sha, _ = self.snapshot_target(full_name, base_commit=base_commit)
+        return repo_id, sha
+
+    def snapshot_target(
+        self, full_name: str, *, base_commit: str | None = None,
+    ) -> tuple[int, str, str]:
         """Resolve live HEAD or verify the exact pre-fix commit requested by a benchmark."""
         if base_commit is not None and not re.fullmatch(r"[0-9a-fA-F]{40}", base_commit):
             raise GitHubError("A historical snapshot requires a full commit SHA.")
-        repo_id = self.repository(full_name).get("id")
+        repo = self.repository(full_name)
+        repo_id = repo.get("id")
+        canonical = repo.get("full_name", full_name)
         if type(repo_id) is not int or repo_id <= 0:
             raise GitHubError("Invalid GitHub repository ID.")
         ref = "HEAD" if base_commit is None else base_commit.lower()
-        commit, _ = self._get(f"/repos/{full_name}/commits/{ref}")
+        commit, _ = self._get(f"/repos/{canonical}/commits/{ref}")
         sha = commit.get("sha") if isinstance(commit, dict) else None
         if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
             raise GitHubError("Invalid GitHub commit SHA.")
         if base_commit is not None and sha != ref:
             raise GitHubError("GitHub returned a different historical commit.")
-        return repo_id, sha
+        return repo_id, sha, canonical
 
     def open_issues(self, full_name: str) -> Iterator[Record]:
         """Check visibility before reading issues, including when using a token."""
@@ -121,7 +158,8 @@ class GitHubClient:
 
     def repository_issues(self, full_name: str) -> tuple[Record, Iterator[Record]]:
         """Return verified metadata and a lazy stream of open issues."""
-        return self.repository(full_name), self._issue_pages(full_name)
+        repo = self.repository(full_name)
+        return repo, self._issue_pages(repo.get("full_name", full_name))
 
     def _issue_pages(self, full_name: str) -> Iterator[Record]:
         page = 1

@@ -40,6 +40,24 @@ def hosts(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock]:
     return api, host
 
 
+def test_moved_archive_uses_current_owner_and_original_commit(
+    tmp_path: Path, hosts: tuple[Mock, Mock],
+) -> None:
+    api, host = hosts
+    api.side_effect = [
+        ({"id": 42, "visibility": "public", "full_name": "current/demo"}, ""),
+        ({"sha": SHA}, ""),
+    ]
+    response = Mock(status=200)
+    response.read.side_effect = [archive(), b""]
+    host.return_value.getresponse.return_value = response
+    result = snapshot.fetch_snapshot("old/demo", root=tmp_path, base_commit=SHA)
+    assert result.archive == tmp_path / "42" / f"{SHA}.zip"
+    host.return_value.request.assert_called_once_with(
+        "GET", f"/current/demo/zip/{SHA}", headers={"User-Agent": "FirstMerge"}
+    )
+
+
 def test_pinned_snapshot_and_cache(
     tmp_path: Path, hosts: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch
 ) -> None:

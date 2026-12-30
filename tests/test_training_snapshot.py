@@ -46,9 +46,9 @@ def test_cache_reuses_zip_but_rechecks_commit(tmp_path: Path, monkeypatch: pytes
     downloads: list[str] = []
 
     class Client:
-        def snapshot_ref(self, name: str, *, base_commit: str) -> tuple[int, str]:
+        def snapshot_target(self, name: str, *, base_commit: str) -> tuple[int, str, str]:
             checks.append((name, base_commit))
-            return 1, base_commit
+            return 1, base_commit, name
 
     def download(name: str, sha: str, target: Path) -> None:
         downloads.append(sha)
