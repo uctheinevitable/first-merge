@@ -1,0 +1,50 @@
+{# All three orders share one shortlist. Baseline issue filters apply below this section. #}
+{% if ranking %}
+<section class="card stack">
+  <div class="between">
+    <h2 id="ranking-results">Ranking and confidence</h2>
+    <span class="meta">Run {{ ranking.run }} · {{ ranking.paired }} paired issues</span>
+  </div>
+  <p>Live briefs use hybrid order. Each experiment reordered the same code candidates independently.</p>
+  <table class="metrics" aria-labelledby="ranking-results">
+    <thead><tr>
+      <th scope="col">Metric</th>
+      {% for label, scores in ranking.columns %}<th scope="col">{{ label }}</th>{% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for key, name, kind in comparison_metrics[:6] %}
+      <tr><th scope="row">{{ name }}</th>
+      {% for label, scores in ranking.columns %}
+        <td data-label="{{ label }}">{{ value(scores[key], kind) }}</td>
+      {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <small>Traceback latency is an estimate combining saved search time with a separate CPU replay.</small>
+  <details>
+    <summary>Top-five gains, losses and uncertainty</summary>
+    {% for label, gained, lost, low, high in ranking.changes %}
+    <p><strong>{{ label }}</strong> · {{ gained }} gained full coverage, {{ lost }} lost it.
+      The paired 95% interval for the Acc@5 change versus hybrid was
+      {{ '%+.2f'|format(low * 100) }} to {{ '%+.2f'|format(high * 100) }} percentage points.</p>
+    {% endfor %}
+    <p>At least one repair file was missing from the shortlist for {{ ranking.missing }} issues.
+      BGE ranked a repair file below fifth place for {{ ranking.below }} issues. These groups overlap.</p>
+  </details>
+  <h3 id="warning-results">First-file warnings</h3>
+  <p>{{ value(ranking.coverage) }} of scored issues received no warning.
+    A hit means the historical repair changed the first suggested file.</p>
+  <table class="metrics" aria-labelledby="warning-results">
+    <thead><tr><th scope="col">Brief</th><th scope="col">Issues</th>
+      <th scope="col">First-file hits</th><th scope="col">Accuracy</th></tr></thead>
+    <tbody>
+    {% for label, count, hits, accuracy in ranking.warnings %}
+      <tr><th scope="row">{{ label }}</th><td data-label="Issues">{{ count }}</td>
+        <td data-label="First-file hits">{{ hits }}</td><td data-label="Accuracy">{{ value(accuracy) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <small>The warning threshold was selected on this validation subset. Accuracy on new issues may differ.</small>
+</section>
+{% endif %}

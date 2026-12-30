@@ -344,6 +344,21 @@ points. Index time is in minutes and peak GPU allocation is in MiB. The issue
 filters below the tables apply only to the original BM25 baseline. Check all
 three tables in both themes at 360 px, including the run labels on stacked rows.
 
+The Ranking and confidence section uses the highest matching run ID with
+complete reranking, traceback and warning exports. The reports must share
+the baseline manifest, the excluded issues and the same hybrid candidates'
+coverage. The two ranking reports must cover the same issue IDs. If missing,
+regenerate the exports for the completed hybrid reranking run, for example
+`python -m ml.eval.rerank_analysis --run 8`,
+`python -m ml.eval.traceback_boost --run 8` and
+`python -m ml.eval.confidence --run 8`.
+
+Compare the hybrid and BGE timings with Run 8 itself. The earlier retrieval
+comparison used different timed searches. Traceback latency includes a separate
+CPU replay. Expand the gains and losses and check that switching the baseline
+issue filter leaves the paired counts unchanged. At 360 px verify the method
+and warning labels in both themes, including the expanded interval text.
+
 Open `/evaluation` to see the latest completed BM25 validation run. The page
 uses the same summary calculation as the notebook. It reads stored predictions
 and never starts a new evaluation. The optional audit comes from

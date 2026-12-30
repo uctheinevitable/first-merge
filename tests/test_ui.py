@@ -157,17 +157,26 @@ def test_live_brief(db: psycopg.Connection, brief_page: str) -> None:
     assert "No matching documentation" in trail and "Sample data" not in trail
 
 
+@pytest.mark.parametrize("shared", [True, False])
 def test_hybrid_patch_trail(
-    db: psycopg.Connection, brief_page: str, monkeypatch: pytest.MonkeyPatch,
+    db: psycopg.Connection, brief_page: str, monkeypatch: pytest.MonkeyPatch, shared: bool,
 ) -> None:
-    """Sample data. Internal offsets and untrusted markup stay out of the rendered heading."""
+    """Sample data. A weak hybrid hit keeps its escaped preview and pinned link."""
     sid = indexing.begin_snapshot(db, 42, "demo/project", "a" * 40)
     file_id = indexing.save_file(db, sid, "src/main.py", "c" * 64, FIXED_VERSION)
     db.execute(indexing.INSERT_CODE, (file_id, UUID(int=1), "window-0-9", 4, 4,
                                      "d" * 64, "parse = '<script>'"))
-    monkeypatch.setattr(brief_search, "_semantic", Mock(return_value=([UUID(int=1)], 7)))
+    semantic = [UUID(int=1)] if shared else []
+    monkeypatch.setattr(brief_search, "_semantic", Mock(return_value=(semantic, 7)))
     trail = poll_brief(fetch(brief_page))
-    assert "Hybrid search" in trail and "Keyword rank 1 · Semantic rank 1" in trail
+    assert "Hybrid search" in trail and "Keyword rank 1" in trail
+    if shared:
+        assert "Keyword rank 1 · Semantic rank 1" in trail and "Low confidence" not in trail
+    else:
+        assert trail.count("Low confidence") == 1
+        assert "These files may be relevant, but the evidence is too weak to name a reliable starting point." in trail
+        assert trail.index("Code and tests") < trail.index("Low confidence") < trail.index("/src/main.py#L4")
+        assert str(1 / 61) not in trail
     assert "omitted 7 tokens" in trail and "window-0-9" not in trail
     assert "<h3>main.py</h3>" in trail and "/src/main.py#L4" in trail
     assert "&lt;script&gt;" in trail
@@ -562,6 +571,45 @@ def test_evaluation_comparisons(evaluation_db: psycopg.Connection, tmp_path: Pat
         assert "Retrieval experiments" not in fetch("/evaluation")
     path.write_text("{", encoding="utf-8")
     assert "BM25 baseline" in fetch("/evaluation")
+
+
+def test_evaluation_ranking_reports(evaluation_db: psycopg.Connection, tmp_path: Path) -> None:
+    """Sample data. Never mix a replay, warning sweep and audit from different runs."""
+    import json
+    from database.queries.evaluation import Prediction, finish_run, save_result
+    from ml.data.split import Instance
+
+    db = evaluation_db
+    run = evaluation_run(db, count=1)
+    matches = (Prediction(UUID(int=1), "demo.py", 1, 2, 1.0),)
+    save_result(db, run, Instance("demo/one", "demo__one-1", "a" * 40),
+                targets=("demo.py",), candidates=matches, final=matches, latency_ms=4.0)
+    finish_run(db, run)
+    common = dict(run_id=8, manifest="b" * 64, excluded={})
+    scores = dict(scored=1, acc_at_5=1, recall_at_5=1, mrr=1, candidate_recall_at_50=1,
+                  p50_ms=4, p95_ms=5)
+    pair = dict(common, paired=1, issues={"demo__one-1": {}}, before=scores, after=scores,
+                transitions=dict(kept=1, lost=0, gained=0, missed_both=0),
+                intervals_95={"acc_at_5": [0, 0]})
+    audit = dict(pair, method="hybrid_reranked", issue_counts=dict(missing_target=0, target_below_five=0))
+    confidence = dict(common, scored=1, stage="candidate", rrf_k=60, depth=50,
+                      thresholds=[dict(cutoff=2 / 70, accepted=dict(count=1, first_hits=1),
+                                       warned=dict(count=0, first_hits=0))])
+    (tmp_path / "rerank-analysis-8.json").write_text(json.dumps(audit), encoding="utf-8")
+    (tmp_path / "confidence-8.json").write_text(json.dumps(confidence), encoding="utf-8")
+    assert "Ranking and confidence" not in fetch("/evaluation")
+    path = tmp_path / "traceback-boost-8.json"
+    path.write_text(json.dumps(pair), encoding="utf-8")
+    (tmp_path / "rerank-analysis-9.json").write_text("{", encoding="utf-8")
+    page = fetch("/evaluation?outcome=miss")
+    for label in ("Ranking and confidence", "Hybrid + BGE", "Traceback boost", "First-file warnings",
+                  'data-label="Accuracy">—', "No issues match this filter"):
+        assert label in page
+    for change in ({"run_id": 9}, {"manifest": "a" * 64}, {"issues": {"wrong": {}}},
+                   {"after": scores | {"mrr": -1}}, {"transitions": {}}):
+        path.write_text(json.dumps(pair | change), encoding="utf-8")
+        page = fetch("/evaluation")
+        assert "Ranking and confidence" not in page and "BM25 baseline" in page
 
 
 def test_evaluation_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -6,6 +6,7 @@ import json
 import psycopg
 
 from backend.api.comparisons import METRICS, comparisons
+from backend.api.ranking_reports import ranking_report
 from database.connection import connect
 from ml.data.benchmarks import CACHE, DATASETS
 from ml.eval.report import report
@@ -97,8 +98,11 @@ def dashboard(outcome: str, page: int) -> dict[str, object]:
     pages = max(1, (len(selected) + PAGE_SIZE - 1) // PAGE_SIZE)
     page = min(page, pages)
     start = (page - 1) * PAGE_SIZE
+    digest = str(data["manifest_sha256"])
+    instances = {i.instance for i in items}
     return {
-        "tables": comparisons(REPORTS, str(data["manifest_sha256"]), {i.instance for i in items}),
+        "tables": comparisons(REPORTS, digest, instances),
+        "ranking": ranking_report(REPORTS, digest, instances),
         "comparison_metrics": METRICS,
         "result": data, "audit": _audit(str(data["dataset_revision"])),
         "clue_labels": CLUE_LABELS, "filters": FILTERS, "counts": counts,
