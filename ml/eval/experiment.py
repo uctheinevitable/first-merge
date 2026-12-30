@@ -12,6 +12,8 @@ import psycopg
 from backend.index.embeddings import BGE, JINA, BgeEncoder, JinaEncoder, LocalEncoder
 from backend.index.fixed_chunks import FixedChunks, VERSION as FIXED_VERSION
 from backend.ingest.github import GitHubError
+from backend.retrieve.bm25 import Match
+from backend.retrieve.reranker import Reranker
 from database.connection import connect
 from database.queries import experiments as sql
 from ml.data.benchmarks import CACHE, DATASETS, cached_split
@@ -21,10 +23,11 @@ from ml.eval.checkpoints import BATCH_SIZE, execute, keyword_settings, python_ch
 from ml.eval.dense_harness import Method, Trial, measure_keywords, measure_retrieval
 from ml.eval.harness import issue_text
 from ml.eval.pilot import REPORTS
+from ml.eval.rerank_validation import Reranked, rerank, with_reranker
 from ml.eval.verify import cached_snapshot
 
 
-type ExperimentMethod = Method | Literal["bm25_fixed"]
+type ExperimentMethod = Method | Literal["bm25_fixed", "dense_reranked", "hybrid_reranked"]
 
 
 def fixed_windows(encoder: LocalEncoder) -> FixedChunks:
@@ -49,7 +52,11 @@ def run_experiment(
     conn: psycopg.Connection, method: ExperimentMethod, resume: int | None, limit: int | None,
     *, fixed: bool = True, model: str = "jina",
 ) -> dict[str, object]:
-    """Regenerate the overlap-safe split and reuse one encoder for this invocation."""
+    """Regenerate the overlap-safe split and reuse local models across issues."""
+    reranking = method.endswith("_reranked")
+    if reranking and (not fixed or model != "jina"):
+        raise ValueError("Reranking uses fixed windows and Jina retrieval.")
+    classifier = None
     train, test = (cached_split(dataset) for dataset in DATASETS)
     split = partition(train, test)
     manifest = manifest_bytes(split)
@@ -64,10 +71,14 @@ def run_experiment(
         config = keyword_settings(texts, digest)
     else:
         encoder = (BgeEncoder if model == "bge" else JinaEncoder).load(offline=True)
-        config = settings(method, encoder, texts, digest, fixed=fixed)
+        retrieval = cast(Method, method.removesuffix("_reranked"))
+        config = settings(retrieval, encoder, texts, digest, fixed=fixed)
         windows = fixed_windows(encoder) if fixed else None
+        if reranking:
+            classifier = Reranker.load(offline=True)
+            config = with_reranker(config, classifier)
 
-    def evaluate(run: int, case: Case) -> Trial:
+    def evaluate(run: int, case: Case) -> Trial | Reranked:
         snapshot = cached_snapshot(case)
         verify(case, snapshot)
         row = case.instance
@@ -79,11 +90,17 @@ def run_experiment(
                 return measure_keywords(scratch, row, snapshot, texts[row.instance_id],
                                         root=REPORTS, fixed=windows)
             assert encoder is not None
-            return measure_retrieval(
-                scratch, row, snapshot, texts[row.instance_id], encoder, method=method,
+            candidates: list[Match] = []
+            trial = measure_retrieval(
+                scratch, row, snapshot, texts[row.instance_id], encoder, method=retrieval,
                 root=REPORTS, batch_size=BATCH_SIZE, fixed=windows,
+                capture=candidates if classifier is not None else None,
                 embedding_root=CACHE.parent / "experiments" / str(run) / "embeddings",
             )
+        # Release the scratch schema and vector store before scoring pairs.
+        if classifier is None:
+            return trial
+        return rerank(trial, texts[row.instance_id], candidates, classifier)
 
     return execute(conn, cases, config, evaluate, resume=resume, limit=limit)
 
@@ -98,15 +115,17 @@ def _export(summary: dict[str, object]) -> None:
         temp.replace(target)
     finally:
         temp.unlink(missing_ok=True)
-    fields = ("run_id", "method", "status", "coverage", "scored_metrics", "measurements")
-    print(json.dumps({key: summary[key] for key in fields}, indent=2))
+    fields = ("run_id", "method", "status", "coverage", "before_metrics",
+              "scored_metrics", "measurements")
+    print(json.dumps({key: summary[key] for key in fields if key in summary}, indent=2))
     print(f"Report: {target}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group(required=True)
-    actions.add_argument("--start", choices=("dense", "hybrid", "bm25_fixed"))
+    actions.add_argument("--start", choices=("dense", "hybrid", "bm25_fixed",
+                                            "hybrid_reranked", "dense_reranked"))
     actions.add_argument("--resume", type=int, metavar="RUN_ID")
     actions.add_argument("--status", action="store_true")
     parser.add_argument("--limit", type=int, help="Stop after this many newly saved positions")

@@ -10,7 +10,8 @@ def checkpoint(conn: psycopg.Connection, run: int) -> tuple[dict[str, object], s
         SELECT method, dataset, dataset_revision, split_name, manifest_sha256,
                seed, expected_count, settings, hardware, status
         FROM evaluation_runs
-        WHERE id = %s AND split_name = 'validation' AND method IN ('dense', 'hybrid', 'bm25_fixed')
+        WHERE id = %s AND split_name = 'validation'
+          AND method IN ('dense', 'hybrid', 'bm25_fixed', 'dense_reranked', 'hybrid_reranked')
     """, (run,))
     row = cursor.fetchone()
     if row is None or cursor.description is None:
@@ -64,6 +65,7 @@ def status(conn: psycopg.Connection) -> list[tuple[int, str, str, int, int]]:
     return conn.execute("""
         SELECT v.id, v.method, v.status, count(r.id), v.expected_count
         FROM evaluation_runs v LEFT JOIN evaluation_results r ON r.run_id = v.id
-        WHERE v.method IN ('dense', 'hybrid', 'bm25_fixed') AND v.split_name = 'validation'
+        WHERE v.method IN ('dense', 'hybrid', 'bm25_fixed', 'dense_reranked', 'hybrid_reranked')
+          AND v.split_name = 'validation'
         GROUP BY v.id ORDER BY v.id DESC
     """).fetchall()

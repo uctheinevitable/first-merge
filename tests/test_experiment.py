@@ -9,8 +9,11 @@ import pytest
 import torch
 
 from backend.index.embeddings import BGE, JINA
+from backend.retrieve.bm25 import Match
+from backend.retrieve.reranker import ScoredPair
 from database.queries import experiments as sql
 from database.queries.evaluation import Prediction
+from database.queries.retrieval import Location
 from ml.data.history import Case
 from ml.data.patches import Change
 from ml.data.split import Instance
@@ -20,6 +23,7 @@ from ml.eval.dense_harness import PassageStats, Trial
 from ml.eval.embedding_comparison import compare as compare_embeddings
 from ml.eval.metrics import IssueScore
 from ml.eval.report import report
+from ml.eval.rerank_validation import rerank, with_reranker
 from ml.eval.retrieval_comparison import compare as compare_retrieval
 
 
@@ -49,6 +53,47 @@ def trial() -> Trial:
         peak_allocated_bytes=None, storage_bytes={"qdrant": 100},
         predictions=(Prediction(UUID(int=1), "a.py", 2, 3, 0.5),),
     )
+
+
+@pytest.mark.parametrize("method", ["hybrid", "dense"])
+def test_reranked_resume_preserves_both_orders(
+    db: psycopg.Connection, encoder: Mock, trial: Trial, method: str,
+) -> None:
+    # Only the first case has a retrievable repair. The third remains a miss.
+    distractor = Prediction(UUID(int=2), "other.py", 1, 2, 0.7)
+    trial = replace(trial, predictions=(distractor, *trial.predictions))
+    matches = [Match(p.chunk_id, p.score, Location(p.path, None, p.start_line, p.end_line),
+                     "sample code") for p in trial.predictions]
+    model = Mock()
+    model.model.device = torch.device("cpu")
+    model.model.dtype = torch.float32
+    model.rank.return_value = [ScoredPair(2, 1.5, 0, 4), ScoredPair(1, -1.0, 2, 0)]
+    base = settings(method, encoder, TEXTS, "a" * 64, fixed=True)
+    config = with_reranker(base, model)
+    with pytest.raises(ValueError, match="citations"):
+        rerank(trial, "sample query", matches[::-1], model)
+    model.rank.assert_not_called()
+    result = replace(rerank(trial, "sample query", matches, model), elapsed_ms=10)
+    evaluate = Mock(return_value=result)
+    first = execute(db, CASES, config, evaluate, limit=1)
+    run = int(str(first["run_id"]))
+    assert sql.status(db) == [(run, f"{method}_reranked", "running", 1, 3)]
+    model.model.dtype = torch.bfloat16
+    with pytest.raises(ValueError, match="Incompatible"):
+        execute(db, CASES, with_reranker(base, model), evaluate, resume=run)
+
+    summary = execute(db, CASES, config, evaluate, resume=run)
+    assert execute(db, CASES, config, evaluate, resume=run) == summary
+    assert evaluate.call_count == 2
+    before, after = summary["before_metrics"], summary["scored_metrics"]
+    assert isinstance(before, dict) and isinstance(after, dict)
+    assert before["mrr"] == 0.25 and after["mrr"] == 0.5
+    assert before["candidate_recall_at_50"] == after["candidate_recall_at_50"] == 0.5
+    assert before["p50_ms"] == 15 and after["p50_ms"] == 25
+    assert db.execute("""
+        SELECT details->'omissions_by_final_rank'->0->>'code'
+        FROM retrieval_measurements ORDER BY result_id
+    """).fetchall() == [("4",), ("4",)]
 
 
 def test_limit_resume_and_completed_replay(

@@ -17,6 +17,7 @@ from ml.data.history import Case
 from ml.eval.baseline import Configuration, configuration
 from ml.eval.dense_harness import Method, Trial
 from ml.eval.report import report
+from ml.eval.rerank_validation import Reranked, before_metrics
 
 
 BATCH_SIZE = 4
@@ -93,23 +94,34 @@ def settings(
     return config
 
 
-def _record(conn: psycopg.Connection, run: int, case: Case, trial: Trial | None) -> None:
+def _record(conn: psycopg.Connection, run: int, case: Case, outcome: Trial | Reranked | None) -> None:
     """An interruption cannot separate a scored result from its resource measurements."""
     targets = tuple(change.path for change in case.targets)
-    if trial is None:
+    if outcome is None:
         save_result(conn, run, case.instance, targets=targets, error=case.error)
         return
+    extra: dict[str, object] = {}
+    if isinstance(outcome, Reranked):
+        trial = outcome.retrieval
+        final = outcome.final
+        elapsed = trial.search_ms + outcome.elapsed_ms
+        extra = {"search_ms": trial.search_ms, "rerank_ms": outcome.elapsed_ms,
+                 "omissions_by_final_rank": outcome.omissions}
+    else:
+        trial = outcome
+        final = trial.predictions
+        elapsed = trial.search_ms
     stats = trial.passages
     with conn.transaction():
         result = save_result(
             conn, run, case.instance, targets=targets, candidates=trial.predictions,
-            final=trial.predictions, latency_ms=trial.search_ms,
+            final=final, latency_ms=elapsed,
         )
         sql.save_measurement(
             conn, result, index_seconds=trial.index_seconds, peak_allocated_bytes=trial.peak_allocated_bytes,
             chunks=stats.chunks, encoded=stats.encoded, truncated=stats.truncated,
             query_omitted=trial.query_omitted, details={
-                "parse_seconds": trial.parse_seconds, "bm25_seconds": trial.bm25_seconds,
+                **extra, "parse_seconds": trial.parse_seconds, "bm25_seconds": trial.bm25_seconds,
                 "vector_seconds": trial.vector_seconds, "scratch_bytes": trial.storage_bytes,
                 "files": trial.files, "sections": trial.sections, "skipped": trial.skipped,
                 "batches": stats.batches, "passage_tokens_omitted": stats.omitted_tokens,
@@ -121,7 +133,8 @@ def _record(conn: psycopg.Connection, run: int, case: Case, trial: Trial | None)
 
 def execute(
     conn: psycopg.Connection, cases: list[Case], config: Configuration,
-    evaluate: Callable[[int, Case], Trial], *, resume: int | None = None, limit: int | None = None,
+    evaluate: Callable[[int, Case], Trial | Reranked], *,
+    resume: int | None = None, limit: int | None = None,
 ) -> dict[str, object]:
     """Limit new outcomes, never the sample size. CLI connections use autocommit."""
     keys = {case.instance.instance_id for case in cases}
@@ -143,6 +156,7 @@ def execute(
     if not saved <= keys or (state == "completed" and saved != keys):
         raise ValueError("Checkpoint does not match the frozen positions")
     added = 0
+    reranking = config["method"].endswith("_reranked")
     for position, case in enumerate(cases, 1):
         key = case.instance.instance_id
         if key in saved:
@@ -153,11 +167,15 @@ def execute(
         # Keep inference outside the result transaction. Operational failures
         # leave this position pending, while known exclusions are durable.
         trial = evaluate(run, case) if case.targets and not case.error else None
+        if trial is not None and isinstance(trial, Reranked) != reranking:
+            raise ValueError("Ranking stages do not match experiment settings")
         _record(conn, run, case, trial)
         added += 1
     if state == "running" and len(saved) + added == len(cases):
         finish_run(conn, run)
     summary = report(conn, run, method=config["method"])
+    if reranking:
+        summary["before_metrics"] = before_metrics(conn, run)
     summary.update({"method": config["method"], "measurements": sql.totals(conn, run),
                     "settings": config["settings"], "hardware": config["hardware"]})
     return summary

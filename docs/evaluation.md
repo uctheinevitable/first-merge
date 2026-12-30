@@ -229,6 +229,28 @@ Open `ml/notebooks/15_rerank_pilot.ipynb` to inspect the latest local JSON
 report. Check the printed position, commit and report name before interpreting
 the ranks. No completed benchmark run or live brief is updated.
 
+### Resumable pretrained reranking
+
+With other evaluation workers idle, start a new validation subset run using
+`python -m ml.eval.experiment --start hybrid_reranked --limit 2`. For the
+separate dense candidate experiment use `--start dense_reranked`. Both use
+fixed windows, Jina retrieval and the pinned BGE cross-encoder. Both models
+stay resident, so check GPU memory during the short run. Model loading and
+indexing are excluded from the two latency distributions.
+
+Check `python -m ml.eval.experiment --status` and use the numeric ID printed
+by the runner with `python -m ml.eval.experiment --resume RUN_ID`. A limit
+counts newly saved positions including exclusions. Resume after interruption
+with the same settings and hardware. Starting again creates another run.
+
+Open `ml/notebooks/16_rerank_validation.ipynb` to inspect an exported report.
+The report pairs original candidate order (`before_metrics`) with BGE order
+(`scored_metrics`) for the same scored issues. Both use the same candidate
+Recall@50. Coverage includes exclusions and pending positions. Partial reports
+are progress checks only. Per-issue measurement details retain search and
+reranking milliseconds and omitted tokens in final rank order. Live briefs
+continue to use hybrid retrieval.
+
 ### BM25 validation baseline
 
 Run `python -m ml.eval.baseline` only to start a new experiment. Run one worker
