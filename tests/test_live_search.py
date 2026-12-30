@@ -9,10 +9,24 @@ import psycopg
 import pytest
 
 from backend.brief import search
-from backend.brief.first import build_brief
+from backend.brief.first import Brief, build_brief, cite
 from backend.index.fixed_chunks import FixedChunks, VERSION
 from backend.index.pipeline import cached_source, index_snapshot
+from backend.retrieve.bm25 import Match
 from database.queries import indexing
+from database.queries.retrieval import Issue, Location
+
+
+@pytest.mark.parametrize("score, warned", [(2 / 71, True), (2 / 70, False), (2 / 69, False)])
+def test_confidence_boundary(score: float, warned: bool) -> None:
+    """Only the first hybrid code citation determines the notice."""
+    issue = Issue("demo/project", "a" * 40, 7, "parse", "config")
+    first = cite(issue, Match(UUID(int=1), score, Location("a.py", None, 1, 1), "a = 1"), set())
+    other = cite(issue, Match(UUID(int=2), 1 / 61, Location("b.py", None, 1, 1), "b = 2"), set())
+    brief = Brief(issue, (first, other), (), method="Hybrid")
+    assert bool(brief.confidence_warning) == warned
+    assert not Brief(issue, (), (other,), method="Hybrid").confidence_warning
+    assert not Brief(issue, (first,), (), method="BM25").confidence_warning
 
 
 @pytest.fixture
@@ -51,6 +65,7 @@ def test_offline_reindex_and_fallback(
     brief = build_brief(db, snapshot, 7, root=tmp_path / "bm25")
     model.assert_called_once()
     assert brief.method == "BM25" and "unavailable" in brief.notice
+    assert not brief.confidence_warning
     assert "private path" not in brief.notice
     assert brief.code[0].url.endswith("/main.py#L1-L2")
     assert brief.code[0].title == "main.py"
@@ -74,6 +89,7 @@ def test_top_five_files_preserve_first_hit_and_semantic_only_matches(
     brief = build_brief(db, snapshot, 7, root=tmp_path)
     assert model.call_args.args[1] == "parse\nconfig"
     assert brief.method == "Hybrid" and brief.omitted == 13
+    assert brief.confidence_warning
     assert [item.title for item in brief.code] == [f"file{i}.py" for i in range(5)]
     assert brief.code[0].url.endswith("/file0.py#L3")
     assert brief.code[0].reason == "Semantic rank 1" and not brief.code[0].keywords

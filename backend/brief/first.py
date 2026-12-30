@@ -13,6 +13,7 @@ from backend.brief.search import search
 from backend.index.bm25 import ROOT
 from backend.index.tokenizer import tokenize
 from backend.retrieve.bm25 import Match
+from backend.retrieve.fusion import DEPTH, RRF_K
 from database.connection import connect
 from database.queries.retrieval import Issue
 
@@ -47,6 +48,21 @@ class Brief:
     method: str = "BM25"
     notice: str = ""
     omitted: int = 0
+
+    @property
+    def confidence_warning(self) -> str:
+        """Qualify the first code file without suppressing any evidence.
+
+        Run 8 selected the score of two rank-ten hits. Keep the exact boundary
+        and revalidate after changing the model, windows or fusion settings.
+        BM25 scores and missing matches have no comparable threshold.
+        """
+        if self.method != "Hybrid" or not self.code or (RRF_K, DEPTH) != (60, 50):
+            return ""
+        if self.code[0].match.score < 2 / (60 + 10):
+            return ("These files may be relevant, but the evidence is too weak "
+                    "to name a reliable starting point.")
+        return ""
 
 
 def cite(issue: Issue, match: Match, terms: set[str], reason: str = "") -> Citation:
@@ -121,6 +137,8 @@ def main() -> None:
     print(f"Code search: {brief.method} | Documentation: BM25")
     if brief.notice:
         print(brief.notice)
+    if brief.confidence_warning:
+        print(f"Low confidence · {brief.confidence_warning}")
     if brief.omitted:
         print(f"Semantic query tokens omitted: {brief.omitted}. BM25 used the full issue.")
     for heading, citations in (("Code", brief.code), ("Documentation", brief.docs)):

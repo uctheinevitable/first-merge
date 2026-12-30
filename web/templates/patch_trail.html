@@ -17,6 +17,9 @@
   {% for key, heading, hits in [('code', 'Code and tests', brief.code), ('docs', 'Documentation', brief.docs)] %}
   <section class="card stack" id="{{ key }}">
     <h2>{{ heading }}</h2>
+    {% if key == 'code' and brief.confidence_warning %}
+    <p class="warning" role="status"><strong>Low confidence</strong> · {{ brief.confidence_warning }}</p>
+    {% endif %}
     {% if hits %}
     <ol class="trail">
     {% for hit in hits %}

@@ -330,6 +330,39 @@ Group scored issues by repository and by issue-text clues. The rules detect
 Python filenames, traceback markers and likely calls, definitions or class
 names. These are approximate, overlapping groups. No clue means no rule matched.
 
+### v1.0 validation results
+
+Live briefs use hybrid search with Jina Code, fixed 480-token windows and
+64-token overlap. Run 8 saved all 100 frozen SWE-bench validation positions.
+One issue had no eligible target, leaving 99 paired issues and zero errors.
+Six repairs involved more than five eligible files. These are file-level
+validation results. Loc-Bench remains reserved for independent reporting.
+
+| Ranking | Acc@5 | Recall@5 | MRR | Candidate Recall@50 | p50 | p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Hybrid | 60.61% | 69.51% | 0.6416 | 87.51% | 39.06 ms | 75.17 ms |
+| Hybrid + pretrained BGE | 44.44% | 54.23% | 0.4720 | 87.51% | 428.97 ms | 770.05 ms |
+| Hybrid + traceback promotion | 61.62% | 70.96% | 0.6120 | 87.51% | ~39.07 ms | ~75.33 ms |
+
+Each alternative reordered the original hybrid shortlist independently.
+Times exclude indexing and model loading. Traceback timings estimate the
+combined cost using a separate CPU replay. The replay used Python frame
+paths and lines. It did not match function names independently.
+
+BGE lost full coverage on 20 issues and gained it on four. The paired 95%
+interval for the Acc@5 change was −25.25 to −7.07 percentage points.
+Traceback promotion gained one issue and lost none, with an interval of
+0 to +3.03 points and a lower MRR. Neither changes live order.
+
+At least one target was missing from the shortlist on 19 issues. BGE placed
+a retrieved target below fifth on 44. These groups overlap. Truncation,
+skipped files and missing text clues are observations, not established causes.
+
+The live warning uses the leading hybrid score strictly below 2/70.
+The first file was a repair target for 43 of 73 unwarned issues and 9 of
+26 warned issues. The warning caught 17 of 47 incorrect starts. All files
+remain visible. This same subset was used to select the cutoff.
+
 ### Evaluation screen
 
 The retrieval, chunking and embedding tables read local JSON exports from

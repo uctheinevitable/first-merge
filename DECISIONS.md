@@ -323,3 +323,13 @@ no losses. Recall@5 rose from 69.51% to 70.96%, while MRR fell from 0.6416
 to 0.6120. All three paired intervals included zero. With one additional
 fully covered issue and weaker first-hit ranking, retain the original hybrid
 order for live briefs and evaluate warning thresholds against that order.
+
+## Step 7.8 — Warn on weak hybrid starting files
+
+Use a nonblocking notice when the first hybrid code score is strictly below
+2 / 70. This cutoff maximized balanced accuracy (59.43%) among the tested
+options on Run 8. Of 99 scored issues, 73 were unwarned (43 first-file hits)
+and 26 warned (9 hits). It caught 17 of 47 misses. All citations remain
+visible because warned issues still had full top-five coverage in 15 cases.
+These are validation selection results. Recheck the cutoff when changing
+retrieval. It does not apply to BM25 fallback or documentation.
