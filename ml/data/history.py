@@ -81,6 +81,10 @@ def summarize(cases: list[Case]) -> dict[str, object]:
     }
 
 
+class SourceMismatch(ValueError):
+    """The repair's original coordinates cannot be verified at the pinned revision."""
+
+
 def verify(case: Case, snapshot: Snapshot) -> list[dict[str, object]]:
     """Compare old lines and context with ZIP bytes without importing repository code."""
     return verified_sources(case, snapshot)[1]
@@ -99,15 +103,15 @@ def verified_sources(
     results: list[dict[str, object]] = []
     for change in case.targets:
         if change.path not in files:
-            raise ValueError(f"Missing original file {change.path!r}")
+            raise SourceMismatch(f"Missing original file {change.path!r}")
         lines = files[change.path].replace(b"\r\n", b"\n").split(b"\n")
         if lines[-1] == b"":
             lines.pop()
         for number, text in change.original:
             if number > len(lines) or lines[number - 1] != text.encode("utf-8"):
-                raise ValueError(f"Old text mismatch at {change.path!r} line {number}")
+                raise SourceMismatch(f"Old text mismatch at {change.path!r} line {number}")
         if any(anchor > len(lines) for anchor in change.inserted_after):
-            raise ValueError(f"Insertion outside {change.path!r}")
+            raise SourceMismatch(f"Insertion outside {change.path!r}")
         results.append({
             "path": change.path, "original_lines": len(lines),
             "old_lines_checked": len(change.original), "removed_lines": change.removed,

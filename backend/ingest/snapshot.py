@@ -20,6 +20,10 @@ MAX_SOURCE = 256 * 1024**2
 MAX_FILE = 2 * 1024**2
 
 
+class SnapshotTooLarge(GitHubError):
+    """The pinned archive exceeds a local limit. Retrying cannot reduce its size."""
+
+
 def _download(name: str, sha: str, target: Path) -> None:
     # Never forward the API token or follow redirects to another host.
     for attempt in range(3):
@@ -31,7 +35,7 @@ def _download(name: str, sha: str, target: Path) -> None:
                 with target.open("xb") as output:
                     while block := response.read(64 * 1024):
                         if output.tell() + len(block) > MAX_DOWNLOAD:
-                            raise GitHubError("Snapshot exceeds the download limit.")
+                            raise SnapshotTooLarge("Snapshot exceeds the download limit.")
                         output.write(block)
                 return
             headers = {k.lower(): v for k, v in response.getheaders()}
@@ -85,7 +89,7 @@ class Snapshot:
                     seen.add(name)
                     total += entry.file_size
                     if entry.file_size > MAX_FILE or total > MAX_SOURCE:
-                        raise GitHubError("Snapshot source exceeds the size limit.")
+                        raise SnapshotTooLarge("Snapshot source exceeds the size limit.")
                     yield name, source.read(entry)
         except (BadZipFile, RuntimeError, EOFError, zlib.error, UnicodeError, OSError):
             raise GitHubError("Could not read the snapshot ZIP.") from None
@@ -96,10 +100,8 @@ def fetch_snapshot(
 ) -> Snapshot:
     """Check public visibility even on cache hits. Never substitute HEAD for a missing commit."""
     client = GitHubClient()
-    if base_commit is None:
-        repo_id, sha = client.snapshot_ref(full_name)
-    else:
-        repo_id, sha = client.snapshot_ref(full_name, base_commit=base_commit)
+    # Historical dataset names stay frozen even when GitHub changes the owner.
+    repo_id, sha, canonical = client.snapshot_target(full_name, base_commit=base_commit)
     folder = root / str(repo_id)
     target = folder / f"{sha}.zip"
     if target.is_file():
@@ -108,7 +110,7 @@ def fetch_snapshot(
     # Publish only after all selected files have been read and CRC-checked.
     with TemporaryDirectory(dir=folder) as staging:
         temp = Path(staging) / "download.zip"
-        _download(full_name, sha, temp)
+        _download(canonical, sha, temp)
         for _ in Snapshot(repo_id, sha, temp, False).files():
             pass
         temp.replace(target)

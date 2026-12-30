@@ -372,3 +372,12 @@ the loss simple without exposing position to the model. Pass only the full
 issue and the original path plus code to the tokenizer. Keep edit evidence,
 labels and mining scores separate. Revisit ordering if candidates are ever
 encoded together.
+
+## Step 8.7 — Checkpoint each frozen pilot position
+
+Use immutable checksummed JSON in the ignored local cache. Store shared
+negatives once per accepted issue and keep exclusions at their original
+positions. This uses more files but avoids rebuilding completed issues after
+interruptions. A fixed archive size limit or verified source mismatch is a
+recorded exclusion. Unresolved GitHub requests stay pending. Reject invalid
+groups or changed checkpoints. Hash records in pilot order without timings.

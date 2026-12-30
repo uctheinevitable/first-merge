@@ -30,3 +30,33 @@ Target: RTX 4050 Laptop (6 GB), i5-12450HX, 16 GB RAM, Windows 11.
 - Log loss, validation MRR, groups per second and peak VRAM.
 - The user runs long training in their own PowerShell window.
 - Embedding and reranking inference: start at batch 16 and tune by measurement.
+
+## Build the training pilot
+
+Run from the project root in Anaconda base with the frozen pilot, pinned
+datasets and Jina tokenizer cached. Use one PowerShell worker at a time.
+
+```powershell
+python -m ml.data.build_training --limit 10
+python -m ml.data.build_training --status
+python -m ml.data.build_training --all
+```
+
+The limit counts pending positions attempted, including exclusions. Status
+checks local data without requesting snapshots. Ctrl+C stops the worker.
+Repeat the last command to resume. A GitHub rate limit that outlasts the
+client's backoff pauses the build. Wait for the reported delay. Other GitHub
+errors leave positions pending and three consecutive failures pause the run.
+The retry list covers the current invocation. Status counts all missing rows.
+
+Each ignored `caches/training/pilot-v1/NNNN.json` contains one frozen position.
+For accepted issues, pair each positive with the shared negatives in order
+and use target zero. Only issue text and original path plus code enter the
+model. Keep these local records out of Git. Reject incompatible or corrupt
+records and investigate before continuing.
+
+Completed positions include exclusions. Their count plus pending positions
+must equal 500. Processing seconds sum completed attempts, excluding startup,
+failed retries and checkpoint I/O. Referenced ZIP bytes include existing
+cache hits once per archive. Record bytes exclude temporary BM25 indexes.
+The final digest follows pilot order and excludes elapsed time.

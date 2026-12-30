@@ -3,6 +3,7 @@
 import argparse
 import json
 from math import isfinite
+from pathlib import Path
 
 import duckdb
 
@@ -97,12 +98,10 @@ def check_groups(
             raise ValueError("Unexpected text in model inputs")
 
 
-def inspect_pilot(index: int | None = None) -> dict[str, object]:
-    """Check all manifests and repair patches before any optional GitHub request."""
+def audited_cases() -> tuple[Path, list[Case], dict[str, int]]:
+    """Share the mandatory split checks between inspection and generation."""
     train, test = (cached_split(source) for source in DATASETS)
     pilot = load_pilot()
-    if index is not None and not 1 <= index <= len(pilot):
-        raise ValueError(f"Choose a pilot position from 1 to {len(pilot)}")
     # load_pilot reproduces and byte-checks both manifests against pinned data.
     validation = tuple(Instance(**row) for row in json.loads(MANIFEST.read_bytes())["validation"])
     counts = audit_split(pilot, validation, read_split(train), read_split(test))
@@ -110,7 +109,14 @@ def inspect_pilot(index: int | None = None) -> dict[str, object]:
         value for key, value in counts.items() if key.startswith(("validation_", "test_"))
     ):
         raise ValueError(f"Pilot overlap or duplicate IDs: {json.dumps(counts)}")
-    cases = cases_from_instances(train, list(pilot))
+    return train, cases_from_instances(train, list(pilot)), counts
+
+
+def inspect_pilot(index: int | None = None) -> dict[str, object]:
+    """Check all manifests and repair patches before any optional GitHub request."""
+    train, cases, counts = audited_cases()
+    if index is not None and not 1 <= index <= len(cases):
+        raise ValueError(f"Choose a pilot position from 1 to {len(cases)}")
     patches = summarize(cases)
     patches["pilot_instances"] = patches.pop("validation_instances")
     patches["excluded_issues"] = sum(bool(c.error) or not c.targets for c in cases)
