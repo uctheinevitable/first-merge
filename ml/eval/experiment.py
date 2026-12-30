@@ -3,7 +3,7 @@
 import argparse
 from hashlib import sha256
 import json
-from typing import cast
+from typing import Literal, cast
 from uuid import uuid4
 
 import duckdb
@@ -17,11 +17,14 @@ from database.queries import experiments as sql
 from ml.data.benchmarks import CACHE, DATASETS, cached_split
 from ml.data.history import Case, cases_from_split, verify
 from ml.data.split import MANIFEST, manifest_bytes, partition
-from ml.eval.checkpoints import BATCH_SIZE, execute, python_chunker, settings
-from ml.eval.dense_harness import Method, Trial, measure_retrieval
+from ml.eval.checkpoints import BATCH_SIZE, execute, keyword_settings, python_chunker, settings
+from ml.eval.dense_harness import Method, Trial, measure_keywords, measure_retrieval
 from ml.eval.harness import issue_text
 from ml.eval.pilot import REPORTS
 from ml.eval.verify import cached_snapshot
+
+
+type ExperimentMethod = Method | Literal["bm25_fixed"]
 
 
 def fixed_windows(encoder: LocalEncoder) -> FixedChunks:
@@ -31,6 +34,8 @@ def fixed_windows(encoder: LocalEncoder) -> FixedChunks:
 
 
 def _saved_model(config: dict[str, object]) -> str:
+    if config["method"] == "bm25_fixed":
+        return "tokenizer only"
     recipe = config["settings"]
     if isinstance(recipe, dict):
         if recipe.get("model") == JINA.model:
@@ -41,7 +46,7 @@ def _saved_model(config: dict[str, object]) -> str:
 
 
 def run_experiment(
-    conn: psycopg.Connection, method: Method, resume: int | None, limit: int | None,
+    conn: psycopg.Connection, method: ExperimentMethod, resume: int | None, limit: int | None,
     *, fixed: bool = True, model: str = "jina",
 ) -> dict[str, object]:
     """Regenerate the overlap-safe split and reuse one encoder for this invocation."""
@@ -52,9 +57,15 @@ def run_experiment(
         raise ValueError("Regenerated split differs from the frozen manifest")
     cases = cases_from_split(train, split)
     texts = {c.instance.instance_id: issue_text(train, c.instance) for c in cases}
-    encoder = (BgeEncoder if model == "bge" else JinaEncoder).load(offline=True)
-    config = settings(method, encoder, texts, sha256(manifest).hexdigest(), fixed=fixed)
-    windows = fixed_windows(encoder) if fixed else None
+    digest = sha256(manifest).hexdigest()
+    if method == "bm25_fixed":
+        encoder = None
+        windows = FixedChunks(JinaEncoder.load_tokenizer(offline=True))
+        config = keyword_settings(texts, digest)
+    else:
+        encoder = (BgeEncoder if model == "bge" else JinaEncoder).load(offline=True)
+        config = settings(method, encoder, texts, digest, fixed=fixed)
+        windows = fixed_windows(encoder) if fixed else None
 
     def evaluate(run: int, case: Case) -> Trial:
         snapshot = cached_snapshot(case)
@@ -63,6 +74,11 @@ def run_experiment(
         # Keep original issue text as the only query. Each new trial starts
         # with its own embedding cache, including when the method is repeated.
         with connect(testing=True) as scratch:
+            if method == "bm25_fixed":
+                assert windows is not None
+                return measure_keywords(scratch, row, snapshot, texts[row.instance_id],
+                                        root=REPORTS, fixed=windows)
+            assert encoder is not None
             return measure_retrieval(
                 scratch, row, snapshot, texts[row.instance_id], encoder, method=method,
                 root=REPORTS, batch_size=BATCH_SIZE, fixed=windows,
@@ -90,13 +106,15 @@ def _export(summary: dict[str, object]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group(required=True)
-    actions.add_argument("--start", choices=("dense", "hybrid"))
+    actions.add_argument("--start", choices=("dense", "hybrid", "bm25_fixed"))
     actions.add_argument("--resume", type=int, metavar="RUN_ID")
     actions.add_argument("--status", action="store_true")
     parser.add_argument("--limit", type=int, help="Stop after this many newly saved positions")
     parser.add_argument("--chunking", choices=("ast", "fixed"), help="New runs only. Default: fixed")
     parser.add_argument("--model", choices=("jina", "bge"), help="New runs only. Default: jina")
     args = parser.parse_args()
+    if args.start == "bm25_fixed" and (args.model or args.chunking == "ast"):
+        parser.error("bm25_fixed uses the fixed boundary tokenizer without an embedding model.")
     if (args.chunking or args.model) and not args.start:
         parser.error("Use --model and --chunking only with --start. Resume uses the saved settings.")
     if args.model == "bge" and args.chunking == "ast":
@@ -111,7 +129,7 @@ def main() -> None:
             if args.status:
                 runs = sql.status(conn)
                 if not runs:
-                    print("No dense or hybrid validation runs.")
+                    print("No retrieval experiments.")
                 for run, method, state, saved, expected in runs:
                     config, _ = sql.checkpoint(conn, run)
                     print(f"Run {run} | {method} | {_saved_model(config)} | {python_chunker(config)} "
@@ -120,7 +138,7 @@ def main() -> None:
             # One session owns the scratch schema. Closing the connection releases
             # this session-level lock even on Ctrl+C or a failed CUDA operation.
             if not conn.execute("SELECT pg_try_advisory_lock(674001)").fetchone()[0]:
-                raise ValueError("Another vector validation worker is running")
+                raise ValueError("Another retrieval experiment is running")
             method = args.start
             fixed = args.chunking != "ast"
             model = args.model or "jina"
@@ -129,7 +147,7 @@ def main() -> None:
                 method = previous["method"]
                 fixed = python_chunker(previous) == FIXED_VERSION
                 model = _saved_model(previous)
-            _export(run_experiment(conn, cast(Method, method), args.resume, args.limit,
+            _export(run_experiment(conn, cast(ExperimentMethod, method), args.resume, args.limit,
                                    fixed=fixed, model=model))
     except KeyboardInterrupt:
         parser.exit(130, "Interrupted. Check saved progress with python -m ml.eval.experiment --status\n")

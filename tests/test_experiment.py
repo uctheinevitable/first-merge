@@ -14,12 +14,13 @@ from database.queries.evaluation import Prediction
 from ml.data.history import Case
 from ml.data.patches import Change
 from ml.data.split import Instance
-from ml.eval.checkpoints import execute, settings
+from ml.eval.checkpoints import execute, keyword_settings, settings
 from ml.eval.chunking import Evidence, compare, paired_intervals
 from ml.eval.dense_harness import PassageStats, Trial
 from ml.eval.embedding_comparison import compare as compare_embeddings
 from ml.eval.metrics import IssueScore
 from ml.eval.report import report
+from ml.eval.retrieval_comparison import compare as compare_retrieval
 
 
 CASES = [
@@ -166,3 +167,30 @@ def test_embedding_pair_requires_matching_fixed_inputs(
     """, (bge,))
     with pytest.raises(ValueError, match="coverage"):
         compare_embeddings(db, jina, bge)
+
+
+def test_retrieval_comparison_uses_one_intersection_and_matched_models(
+    db: psycopg.Connection, encoder: Mock, trial: Trial,
+) -> None:
+    digest = "a" * 64
+    keyword = keyword_settings(TEXTS, digest)
+    dense = settings("dense", encoder, TEXTS, digest, fixed=True)
+    hybrid = settings("hybrid", encoder, TEXTS, digest, fixed=True)
+    evaluate = Mock(return_value=trial)
+    first = execute(db, CASES, keyword, evaluate, limit=1)
+    second = execute(db, CASES, dense, evaluate)
+    third = execute(db, CASES, hybrid, evaluate)
+    a, b, c = [int(str(summary["run_id"])) for summary in (first, second, third)]
+    partial = compare_retrieval(db, a, b, c)
+    assert partial["paired_ids"] == ["demo-1"] and partial["intervals_95"] == {}
+    execute(db, CASES, keyword, evaluate, resume=a)
+    final = compare_retrieval(db, a, b, c)
+    assert final["paired"] == 2 and final["bootstrap_draws"] == 2000
+    assert final["intervals_95"]["hybrid_minus_bm25"]["acc_at_5"] == [0, 0]
+    assert final["metrics"]["dense"] == final["metrics"]["hybrid"]
+    with pytest.raises(ValueError, match="order"):
+        compare_retrieval(db, a, c, b)
+    encoder.recipe = BGE
+    other = execute(db, CASES, settings("dense", encoder, TEXTS, digest, fixed=True), evaluate)
+    with pytest.raises(ValueError, match="encoder"):
+        compare_retrieval(db, a, int(str(other["run_id"])), c)

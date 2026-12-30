@@ -257,3 +257,10 @@ Reuse run 4 as the Jina reference. BGE uses the same Jina boundary tokenizer
 and its own tokenizer for encoding. Isolate vector stores and cache records
 by model, revision, dimension and pooling recipe. Decide on the encoder after
 the complete paired comparison.
+
+## Step 6.10 — Match retrieval inputs
+
+Run BM25 again on the selected fixed windows under method bm25_fixed. Keep
+the original BM25 run as the historical AST baseline. Use the same paired
+issues for all three methods and require the same encoder for dense and hybrid.
+The fixed keyword run uses the CPU tokenizer without loading neural weights.

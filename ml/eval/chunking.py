@@ -32,7 +32,8 @@ class Evidence:
     query_omitted: int = 0
 
 
-def _read(conn: psycopg.Connection, run: int) -> tuple[dict[str, tuple], dict[str, Evidence]]:
+def read_evidence(conn: psycopg.Connection, run: int) -> tuple[dict[str, tuple], dict[str, Evidence]]:
+    """Read issue identities and scored evidence in a stable order for paired reports."""
     rows = conn.execute("""
         SELECT r.instance_id, r.repository, r.base_commit, r.target_paths, r.outcome,
                r.hits_at_5, r.candidate_hits_at_50, r.first_rank, r.latency_ms,
@@ -108,8 +109,8 @@ def paired_report(
     """Compare only common scored positions after the caller checks the run recipes."""
     first, second = ("jina", "bge") if embeddings else ("ast", "fixed")
     left_state, right_state = states
-    left_ids, left = _read(conn, first_run)
-    right_ids, right = _read(conn, second_run)
+    left_ids, left = read_evidence(conn, first_run)
+    right_ids, right = read_evidence(conn, second_run)
     for key in left_ids.keys() & right_ids.keys():
         if left_ids[key][:3] != right_ids[key][:3]:
             raise ValueError("Mismatched repository, commit or targets")

@@ -1,4 +1,4 @@
-"""Checkpoint dense and hybrid validation, one frozen issue per transaction."""
+"""Checkpoint retrieval validation, one frozen issue per transaction."""
 
 from collections.abc import Callable
 from hashlib import sha256
@@ -40,6 +40,22 @@ def model_settings(recipe: Recipe) -> dict[str, object]:
     if recipe == BGE:
         fields["window_tokenizer"] = {"model": JINA.model, "revision": JINA.revision}
     return fields
+
+
+def keyword_settings(texts: dict[str, str], digest: str) -> Configuration:
+    """Keep the fixed-window CPU baseline distinct from the Step 5 dashboard run."""
+    config = configuration(texts, digest)
+    config["method"] = "bm25_fixed"
+    versions = config["settings"]["chunkers"]
+    assert isinstance(versions, dict)
+    config["settings"].update({
+        "protocol": 2, "chunkers": {**versions, ".py": FIXED_VERSION},
+        "window_tokenizer": {"model": JINA.model, "revision": JINA.revision},
+        "passage": "path plus code", "depth": DEPTH,
+        "queries_sha256": sha256(json.dumps(texts, sort_keys=True).encode()).hexdigest(),
+        "packages": {name: version(name) for name in ("transformers", "tokenizers")},
+    })
+    return config
 
 
 def settings(

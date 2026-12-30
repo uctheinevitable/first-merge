@@ -1,10 +1,11 @@
-"""Measure dense or hybrid retrieval on one historical snapshot without repair labels."""
+"""Measure retrieval on one historical snapshot without repair labels."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
 from typing import Literal
+from uuid import UUID
 
 import psycopg
 import torch
@@ -73,6 +74,52 @@ class Trial:
         return self.parse_seconds + self.bm25_seconds + self.vector_seconds
 
 
+def _citations(
+    conn: psycopg.Connection, sid: int, ranked: list[tuple[UUID, float]],
+) -> tuple[Prediction, ...]:
+    """Count the same snapshot lookup in all three search timings."""
+    sources = retrieval.sources(conn, sid, [key for key, _ in ranked])
+    predictions = []
+    for key, score in ranked:
+        if key not in sources:
+            raise ValueError("Missing historical citation")
+        loc, _ = sources[key]
+        predictions.append(Prediction(key, loc.path, loc.start_line, loc.end_line, score))
+    return tuple(predictions)
+
+
+def measure_keywords(
+    conn: psycopg.Connection, instance: Instance, snapshot: Snapshot, text: str, *,
+    root: Path, fixed: FixedChunks,
+) -> Trial:
+    """Time the same fixed code rows on CPU without a vector index or model weights."""
+    with scratch_snapshot(conn, instance, snapshot, root=root, fixed=fixed) as (cache, stored, start):
+        sid = stored.snapshot_id
+        rows = collections(conn, sid)["code"]
+        parsed = perf_counter()
+        if not rows or benchmark.counts(conn, sid) != (stored.files, stored.chunks, stored.sections):
+            raise ValueError("Empty or inconsistent historical code index")
+        before_bm25 = perf_counter()
+        lexical = build_code_index(rows, root=cache / "bm25")
+        before_search = perf_counter()
+        terms = tokenize(text)
+        hits = rank(lexical, terms, DEPTH)
+        predictions = _citations(conn, sid, hits)
+        elapsed = (perf_counter() - before_search) * 1000
+        sizes = {
+            name: sum(p.stat().st_size for p in (cache / name).rglob("*") if p.is_file())
+            for name in ("chunks", "bm25")
+        }
+        sizes["postgres"] = benchmark.storage_bytes(conn)
+        return Trial(
+            files=stored.files, sections=stored.sections, skipped=len(stored.skipped),
+            passages=PassageStats(chunks=stored.chunks), parse_seconds=parsed - start,
+            bm25_seconds=before_search - before_bm25, vector_seconds=0, search_ms=elapsed,
+            query_tokens=len(terms), query_omitted=0, bm25_hits=len(hits), dense_hits=0, shared=0,
+            peak_allocated_bytes=None, storage_bytes=sizes, predictions=predictions,
+        )
+
+
 def measure_retrieval(
     conn: psycopg.Connection, instance: Instance, snapshot: Snapshot, text: str,
     encoder: LocalEncoder, *, root: Path, batch_size: int,
@@ -123,13 +170,7 @@ def measure_retrieval(
             # Dense-only trials retain cosine scores, including negative values.
             if lexical is not None:
                 ranked = [(hit.chunk_id, hit.score) for hit in reciprocal_rank_fusion(left, right)]
-            sources = retrieval.sources(conn, sid, [key for key, _ in ranked])
-            predictions = []
-            for key, score in ranked:
-                if key not in sources:
-                    raise ValueError("Missing historical citation")
-                loc, _ = sources[key]
-                predictions.append(Prediction(key, loc.path, loc.start_line, loc.end_line, score))
+            predictions = _citations(conn, sid, ranked)
             if device.type == "cuda":
                 torch.cuda.synchronize(device)
             search_ms = (perf_counter() - before_search) * 1000

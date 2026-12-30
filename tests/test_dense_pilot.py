@@ -11,9 +11,10 @@ import pytest
 import torch
 
 from backend.index.embeddings import DIMENSION, JINA, MAX_TOKENS, Embedding, Role
+from backend.index.fixed_chunks import FixedChunks
 from backend.ingest.snapshot import Snapshot
 from ml.data.split import Instance
-from ml.eval.dense_harness import measure_hybrid, measure_retrieval
+from ml.eval.dense_harness import measure_hybrid, measure_keywords, measure_retrieval
 from ml.eval.dense_pilot import estimate, save_report
 
 
@@ -115,3 +116,15 @@ def test_dense_only_reuses_passages_but_rebuilds_search_index(
         assert trial.predictions[0].score == pytest.approx(1.0)
         assert trial.storage_bytes["qdrant"] > 0
     assert encoder.encode_batch.call_count == 1
+
+
+def test_keyword_only_indexes_fixed_code_without_vectors(
+    db: psycopg.Connection, source: Snapshot, tmp_path: Path,
+) -> None:
+    tokenizer = Mock(side_effect=lambda text, **kwargs: {"offset_mapping": [(0, len(text))]})
+    root = tmp_path / "scratch"
+    trial = measure_keywords(db, ROW, source, "parse_widget", root=root, fixed=FixedChunks(tokenizer))
+    assert trial.passages.chunks == 2 and trial.passages.encoded == 0
+    assert trial.peak_allocated_bytes is None and trial.vector_seconds == 0
+    assert [item.path for item in trial.predictions] == ["parser.py"]
+    assert not list(root.iterdir())

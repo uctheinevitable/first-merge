@@ -153,6 +153,23 @@ paired bootstrap as the chunking comparison, with BGE minus Jina differences.
 The comparator checks per-issue chunk and skipped-file counts. Run 4 did not
 store complete chunk inventories, so it cannot verify every source slice by hash.
 
+### Three-way fixed-window comparison
+
+Keep the original AST baseline separate. Start a CPU-only fixed-window trial
+with `python -m ml.eval.experiment --start bm25_fixed --limit 2`. Only the cached
+Jina tokenizer is needed for window boundaries. Use `--resume RUN_ID` to continue.
+After choosing the encoder, start dense retrieval with
+`python -m ml.eval.experiment --start dense --model MODEL --chunking fixed --limit 2`
+using `jina` or `bge`. Reuse the matching hybrid trial. Run one worker at a time.
+
+Run `python -m ml.eval.retrieval_comparison --bm25 BM25_ID --dense DENSE_ID --hybrid HYBRID_ID`
+with the saved numeric IDs. The three methods must match on data, windows,
+query digest and host. Dense and hybrid must also agree on model and device.
+Inspect the latest report in `ml/notebooks/13_retrieval_comparison.ipynb`.
+Every method uses the same scored intersection. Completed runs with matching
+coverage and no errors produce three paired comparisons with 2,000 draws each.
+Intervals are unadjusted for multiple comparisons and repository clustering.
+
 ### BM25 validation baseline
 
 Run `python -m ml.eval.baseline` only to start a new experiment. Run one worker
