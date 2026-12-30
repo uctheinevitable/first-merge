@@ -170,6 +170,47 @@ Every method uses the same scored intersection. Completed runs with matching
 coverage and no errors produce three paired comparisons with 2,000 draws each.
 Intervals are unadjusted for multiple comparisons and repository clustering.
 
+### Pretrained reranker pilot
+
+Run `python -m backend.retrieve.reranker --download` once to cache the
+[pinned BGE reranker](https://huggingface.co/BAAI/bge-reranker-base/commit/2cfc18c9415c912f9d8155881c133215df768a70)
+under `weights/`. Repeat with `python -m backend.retrieve.reranker` for offline
+inference. Both commands use sample data and leave live briefs unchanged.
+
+Run `python -m pytest tests/test_reranker.py -q` to check batching, tie order,
+token accounting, invalid scores and offline loading with test doubles. These
+tests do not download weights or exercise the actual model.
+
+For the model check, compare the download-enabled and offline outputs. Record
+the revision, device, precision, original input ranks, logits and omitted token
+counts. Both runs should return two finite scores in descending order. Inspect
+where the duplicate-removal snippet ranks for the sample issue. This example
+checks inference only. Retrieval quality requires a paired validation run.
+
+The [model card](https://huggingface.co/BAAI/bge-reranker-base) describes scoring
+an issue and a passage together. A larger raw logit ranks earlier for that issue.
+Keep retrieval order for ties. The 512-token budget includes separators, so
+even a fixed 480-token Jina window can lose code when paired with an issue.
+The pilot trims the longer side first and reports omitted tokens separately
+using the reranker's tokenizer. Check both counts before interpreting a miss.
+
+### One cached issue before and after BGE
+
+With local Jina and BGE weights ready, stop other vector searches and run
+`python -m ml.eval.rerank_issue`. The default uses the smallest indexed demo
+with an open issue. To repeat that selection, append the printed snapshot ID
+and issue number in that order. Check the commit and avoid syncing issue edits
+between comparisons. A keyword fallback stops the pilot.
+
+Read the table in BGE order. Hybrid gives the original position among up to
+50 code chunks. Both models see the path and source. Several windows may
+share a file. The timer includes pair preparation and scoring after model
+loading, including first-call overhead. One issue cannot establish a quality
+or latency improvement. Live briefs still use the original ranking.
+
+For an interactive review, run `ml/notebooks/14_rerank_issue.ipynb` in the
+Anaconda base kernel. It repeats inference and identifies new top-five chunks.
+
 ### BM25 validation baseline
 
 Run `python -m ml.eval.baseline` only to start a new experiment. Run one worker
