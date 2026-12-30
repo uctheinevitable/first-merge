@@ -111,7 +111,12 @@ def manifest_bytes(split: Partition) -> bytes:
 
 
 def freeze(split: Partition, path: Path = MANIFEST) -> str:
-    data = manifest_bytes(split)
+    """Preserve the original Step 5 split and return its content digest."""
+    return freeze_manifest(manifest_bytes(split), path)
+
+
+def freeze_manifest(data: bytes, path: Path) -> str:
+    """Publish complete bytes once. Identical reruns share the same SHA-256."""
     path.parent.mkdir(parents=True, exist_ok=True)
     # Publish a complete file without overwriting a previously frozen sample.
     with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
@@ -122,7 +127,9 @@ def freeze(split: Partition, path: Path = MANIFEST) -> str:
             path.hardlink_to(partial)
         except FileExistsError:
             if path.read_bytes() != data:
-                raise ValueError("Frozen split differs. Review the seed and sources before changing it.")
+                raise ValueError(
+                    f"Frozen split differs. Review the seed and sources before changing it. {path}"
+                )
     finally:
         partial.unlink(missing_ok=True)
     return sha256(data).hexdigest()

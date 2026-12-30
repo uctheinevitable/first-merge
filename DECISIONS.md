@@ -333,3 +333,11 @@ and 26 warned (9 hits). It caught 17 of 47 misses. All citations remain
 visible because warned issues still had full top-five coverage in 15 cases.
 These are validation selection results. Recheck the cutoff when changing
 retrieval. It does not apply to BM25 fallback or documentation.
+
+## Step 8.1 — Sample across training repositories
+
+Use seed 42 and take one candidate per active repository each round until
+500 are selected. This exercises small projects more often than proportional
+sampling. The pilot measures pipeline feasibility. Its project mix does not
+estimate the full pool's distribution. Preserve positions through exclusions
+and bind the ordered candidates to the SHA-256 of the frozen Step 5 split.
