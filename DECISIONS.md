@@ -431,3 +431,11 @@ for a second diagnostic only. Preserve the weighted objective for training.
 Reuse matching metric history on resume. If live logging ran ahead of a
 checkpoint, retain the interrupted attempt and backfill a new run from
 committed progress so replayed steps cannot mix with earlier timings.
+
+## Step 9.8 — Evaluate the epoch 1 checkpoint
+
+Select update 260 using the predeclared validation MRR rule. Weighted loss
+fell from 1.8092 to 0.9354 in epoch 2 while MRR declined from 0.600490 to
+0.565023 across 99 issues. Retain hybrid search for live briefs. Re-score
+pretrained BGE with the same FP32 storage and BF16 autocast policy as
+the tuned pass to isolate the effect of training on Run 8 candidates.

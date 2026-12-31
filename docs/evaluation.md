@@ -270,6 +270,28 @@ or multiple comparisons. Clue groups overlap. Token omissions and skipped
 files identify cases to inspect. They cannot establish a cause. In particular,
 the embedding truncation count does not measure BGE pair truncation.
 
+### Paired pilot checkpoint comparison
+
+After a completed or early-stopped pilot, run `python -m ml.eval.pilot_comparison`
+with PostgreSQL available and no other GPU workers. Both BGE passes use the
+same pinned tokenizer, FP32 parameters, pilot autocast setting and batches of
+four on the original Run 8 hybrid candidates. The historical pretrained
+measurement used a different inference precision policy. Use the fresh
+pretrained pass for the paired comparison.
+
+Warm up each pass once. Combine the saved search milliseconds with new
+reranking milliseconds per issue before calculating p50 and p95. These
+estimates exclude loading, indexing and candidate recovery. Evaluation runs
+pretrained first, so thermal effects may influence timings.
+
+The CLI checks the selected validation MRR before replacing the local
+`caches/benchmarks/evaluation/pilot-comparison.json` report. Open notebook
+34 after a successful run. The 2,000 paired bootstrap draws use seed 42.
+Read each difference as the first named method minus the second. The same
+validation sample selected the checkpoint, so the intervals are exploratory.
+Failure flags overlap and count only issues where tuned BGE missed full
+top-five coverage. An absence of code clues does not establish issue quality.
+
 ### Traceback promotion on the original hybrid order
 
 Run `python -m ml.eval.traceback_boost --run 8` with the frozen splits cached.
