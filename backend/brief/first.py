@@ -9,9 +9,11 @@ from pathlib import Path, PurePosixPath
 import psycopg
 
 from backend.brief.evidence import evidence_id, source_url
+from backend.brief.guidance import Guidance, contribution_rules
 from backend.brief.reproduction import reported_steps
 from backend.brief.search import search
 from backend.index.bm25 import ROOT
+from backend.index.pipeline import cached_source
 from backend.index.tokenizer import tokenize
 from backend.retrieve.bm25 import Match
 from backend.retrieve.fusion import DEPTH, RRF_K
@@ -52,6 +54,7 @@ class Brief:
     omitted: int = 0
     tests: tuple[Citation, ...] = ()
     runner: Citation | None = None
+    guidance: Guidance = Guidance()
 
     @property
     def evidence(self) -> tuple[Citation, ...]:
@@ -175,13 +178,48 @@ def build_brief(
                        and doc.match.location == result.runner.location), None)
         if runner is None:
             runner = cite(issue, result.runner, terms)
+    if progress:
+        progress("Checking contribution guides and pull request templates")
+    # Release the read transaction before an optional public community lookup.
+    try:
+        with conn.transaction():
+            repository, snapshot = cached_source(conn, snapshot_id)
+    except ValueError:
+        guidance = Guidance(notices=("Cached ZIP unavailable. Restore it to check contribution rules.",),
+                            complete=False)
+    else:
+        if (repository, snapshot.commit_sha) != (issue.repository, issue.commit_sha):
+            raise ValueError("Repository changed during analysis. Retry the search.")
+        guidance = contribution_rules(repository, snapshot)
     return Brief(issue, tuple(files.values()), docs, result.method, result.notice,
-                 result.omitted, tuple(tests), runner)
+                 result.omitted, tuple(tests), runner, guidance)
 
 
 def _display(text: str) -> str:
     # Escape control characters in untrusted terminal output.
     return ascii(text)[1:-1]
+
+
+def _show_guidance(guidance: Guidance) -> None:
+    """Print review tasks and links without interpreting repository markup."""
+    print("\nBefore you contribute")
+    for notice in guidance.notices:
+        print(_display(notice))
+    for guide in guidance.guides:
+        for policy in guide.policies:
+            print("Possible AI guidance:", _display(policy.label))
+            for line in policy.text.splitlines():
+                print("  |", _display(line))
+            print(policy.url)
+    print("PR checklist")
+    for guide in guidance.guides:
+        print(f"[ ] Review {guide.kind.lower()}:", _display(guide.source.label))
+        print(guide.source.url)
+        for task in guide.tasks:
+            print("    [ ]", _display(task.text), task.url)
+        for link in guide.links:
+            print("External reference:", _display(link))
+    print("[ ] FirstMerge reminder: review the diff and record the tests you ran.")
 
 
 def main() -> None:
@@ -201,6 +239,7 @@ def main() -> None:
     issue = brief.issue
     print(f"{_display(issue.repository)} #{issue.number}  {_display(issue.title)}")
     print(f"Commit {issue.commit_sha}")
+    _show_guidance(brief.guidance)
     print(f"Code search: {brief.method} | Documentation: BM25")
     if brief.notice:
         print(brief.notice)

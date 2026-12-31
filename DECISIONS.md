@@ -463,3 +463,10 @@ Preserve the five ranked files and confidence threshold. Suggest up to three
 distinct Python tests using names and shared terms across the indexed snapshot.
 This can find tests beyond the ranked files but cannot prove coverage. Quote
 test commands only from pinned documentation and never execute repository text.
+
+## Step 10.3 — Read contribution guidance directly from the pinned ZIP
+
+Use the existing archive reader with a dedicated file selector. This keeps rules
+independent of search rank and avoids reindexing. Missing archives produce a
+warning. When the project lacks a guide, check the owner's public .github
+repository and cite its own commit. Keep all guidance as display-only text.

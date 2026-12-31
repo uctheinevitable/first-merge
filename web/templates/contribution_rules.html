@@ -1,0 +1,43 @@
+{# Keep repository text escaped, including Markdown, HTML comments and agent notes. #}
+<section class="card stack" id="contribution-rules">
+  <h2>Before you contribute</h2>
+  {% for notice in brief.guidance.notices %}
+  <p class="warning">{{ notice }}</p>
+  {% endfor %}
+  {% for guide in brief.guidance.guides %}
+    {% for policy in guide.policies %}
+    <div class="stack">
+      <strong class="warning">Possible AI guidance · Review the original wording</strong>
+      <p class="issue-body">{{ policy.text }}</p>
+      <a href="{{ policy.url }}" target="_blank" rel="noopener noreferrer">{{ policy.label }} ↗</a>
+    </div>
+    {% endfor %}
+  {% endfor %}
+  <details>
+    <summary>PR checklist · {{ brief.guidance.guides|length }} source files</summary>
+    <div class="stack">
+      <small>Checks last until you leave or refresh this page. Agent notes are for review only.</small>
+      {% for guide in brief.guidance.guides %}
+      <div class="stack">
+        <label><input type="checkbox"> Review {{ guide.kind|lower }}</label>
+        <a href="{{ guide.source.url }}" target="_blank" rel="noopener noreferrer">{{ guide.source.label }} ↗</a>
+        {% for task in guide.tasks %}
+        <div>
+          <label><input type="checkbox"> {{ task.text }}</label>
+          <a href="{{ task.url }}" target="_blank" rel="noopener noreferrer">{{ task.label }} ↗</a>
+        </div>
+        {% endfor %}
+        <details><summary>Read {{ guide.kind|lower }}</summary>
+          <pre><code>{{ guide.source.text }}</code></pre>
+        </details>
+        {% for link in guide.links %}
+        <p>External reference · <a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ link }} ↗</a></p>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p>No local guidance to display. Check the repository’s contribution instructions on GitHub.</p>
+      {% endfor %}
+      <label><input type="checkbox"> FirstMerge reminder · Review the diff and record the tests you ran.</label>
+    </div>
+  </details>
+</section>

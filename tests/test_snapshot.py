@@ -58,6 +58,19 @@ def test_moved_archive_uses_current_owner_and_original_commit(
     )
 
 
+def test_community_lookup_rejects_a_different_owner(
+    tmp_path: Path, hosts: tuple[Mock, Mock],
+) -> None:
+    api, host = hosts
+    api.side_effect = [
+        ({"id": 42, "visibility": "public", "full_name": "other/.github"}, ""),
+        ({"sha": SHA}, ""),
+    ]
+    with pytest.raises(GitHubError, match="moved"):
+        snapshot.fetch_snapshot("demo/.github", root=tmp_path, allow_rename=False)
+    host.assert_not_called()
+
+
 def test_pinned_snapshot_and_cache(
     tmp_path: Path, hosts: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch
 ) -> None:

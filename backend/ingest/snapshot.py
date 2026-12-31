@@ -1,7 +1,7 @@
 """Download public GitHub snapshots and read source files without extraction."""
 
 import argparse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path, PurePosixPath
@@ -67,8 +67,10 @@ class Snapshot:
     archive: Path
     cached: bool
 
-    def files(self) -> Iterator[tuple[str, bytes]]:
-        """Yield repository-relative paths and original bytes, including line endings."""
+    def files(
+        self, *, select: Callable[[PurePosixPath], bool] = _wanted,
+    ) -> Iterator[tuple[str, bytes]]:
+        """Read selected regular files under the same path and size checks as indexing."""
         seen: set[str] = set()
         total = 0
         try:
@@ -82,7 +84,7 @@ class Snapshot:
                             or any(part in {"", ".", ".."} for part in name.split("/"))):
                         raise GitHubError("Unexpected snapshot root or unsafe path.")
                     mode = stat.S_IFMT(entry.external_attr >> 16)
-                    if mode not in (0, stat.S_IFREG) or not _wanted(PurePosixPath(name)):
+                    if mode not in (0, stat.S_IFREG) or not select(PurePosixPath(name)):
                         continue
                     if name in seen:
                         raise GitHubError("Duplicate snapshot path.")
@@ -96,12 +98,15 @@ class Snapshot:
 
 
 def fetch_snapshot(
-    full_name: str, *, root: Path = ROOT, base_commit: str | None = None
+    full_name: str, *, root: Path = ROOT, base_commit: str | None = None,
+    allow_rename: bool = True,
 ) -> Snapshot:
     """Check public visibility even on cache hits. Never substitute HEAD for a missing commit."""
     client = GitHubClient()
     # Historical dataset names stay frozen even when GitHub changes the owner.
     repo_id, sha, canonical = client.snapshot_target(full_name, base_commit=base_commit)
+    if not allow_rename and canonical.casefold() != full_name.casefold():
+        raise GitHubError("The owner's community repository moved. Check its rules manually.")
     folder = root / str(repo_id)
     target = folder / f"{sha}.zip"
     if target.is_file():

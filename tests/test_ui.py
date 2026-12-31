@@ -16,6 +16,7 @@ import psycopg
 from backend.main import app
 from backend.api import briefs, evaluation, repositories
 from backend.brief import jobs as brief_jobs
+from backend.brief import first as brief_builder
 from backend.brief import search as brief_search
 from backend.index.fixed_chunks import VERSION as FIXED_VERSION
 from backend.index.pipeline import index_snapshot
@@ -156,6 +157,25 @@ def test_live_brief(db: psycopg.Connection, brief_page: str) -> None:
     assert "&lt;em&gt;parse&lt;/em&gt;" in trail and "&lt;script&gt;" in trail
     assert "No matching documentation" in trail and "Sample data" not in trail
     assert "No matching Python tests" in trail and "No test command identified" in trail
+
+
+def test_live_contribution_rules(
+    db: psycopg.Connection, brief_page: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sample data. Rules should be visible even when no search results exist."""
+    sha = "b" * 40
+    indexing.begin_snapshot(db, 42, "demo/project", sha)
+    archive = tmp_path / "guides.zip"
+    with ZipFile(archive, "w") as output:
+        output.writestr(f"project-{sha}/CONTRIBUTING.md", "Disclose AI use. <script>alert()</script>")
+        output.writestr(f"project-{sha}/.github/PULL_REQUEST_TEMPLATE.md", "# PR\n- [ ] Add tests")
+    snapshot = Snapshot(42, sha, archive, True)
+    monkeypatch.setattr(brief_builder, "cached_source", Mock(return_value=("demo/project", snapshot)))
+    trail = poll_brief(fetch(brief_page))
+    assert trail.index("Disclose AI use") < trail.index("Patch trail")
+    assert "&lt;script&gt;alert()&lt;/script&gt;" in trail and "<script>" not in trail
+    assert "PR checklist" in trail and "Add tests" in trail
+    assert f"/blob/{sha}/.github/PULL_REQUEST_TEMPLATE.md?plain=1#L2" in trail
 
 
 def test_reproduction_trail(db: psycopg.Connection, brief_page: str) -> None:

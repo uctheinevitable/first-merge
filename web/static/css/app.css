@@ -171,6 +171,13 @@ pre span { display:block }
 .patch-trail .trail li { grid-template-columns:minmax(0,1fr) }
 .patch-trail pre b { color:var(--muted); font-weight:400; user-select:none }
 .patch-trail section { scroll-margin-top:16px }
+/* Keep long repository paths and task text inside the mobile checklist. */
+#contribution-rules summary + * { margin-top:12px }
+#contribution-rules label {
+  display:grid; grid-template-columns:18px minmax(0,1fr); gap:10px;
+  align-items:start; cursor:pointer; min-height:32px;
+}
+#contribution-rules input { margin-top:3px }
 .skeleton { position:absolute; inset:0; opacity:0; pointer-events:none; display:grid; gap:8px }
 .ghost { border-radius:12px; background:var(--raised); border:1px solid var(--line); display:grid; gap:12px; padding:20px }
 .ghost::before,.ghost::after { content:""; border-radius:8px; background:var(--line); height:12px; width:70% }
