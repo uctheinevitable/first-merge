@@ -449,3 +449,10 @@ each paired interval included zero. Estimated median latency rose from
 39.06 to 484.94 ms. The additional latency has no demonstrated quality
 benefit over hybrid. Keep update 260 for experiments and retain the existing
 hybrid order and confidence rule. Reserve Loc-Bench for independent reporting.
+
+## Step 10.1 — Resolve references against the selected brief
+
+Use IDs derived from the issue number, pinned source URL and chunk UUID.
+Ranks can change and unchanged chunks can recur across commits. Accept only
+IDs present in the current brief and reject the entire claim's reference list
+if any ID is unknown. This checks provenance, not whether the text supports a claim.
