@@ -111,3 +111,35 @@ normalized loss, learning rate, groups per second and peak reserved bytes
 against step. Validation MRR appears only after evaluation. Four smoke
 updates exercise the logging path. Compare model quality on the full run.
 Stop the dashboard with Ctrl+C.
+
+## Train and review the full pilot
+
+Use one fresh Anaconda base terminal in the project root. Keep PostgreSQL
+available for the Run 8 checks. The dashboard is optional while training.
+The pilot starts from the pinned pretrained weights, independent of smoke.
+
+```powershell
+python -m ml.train.fit --run pilot --track
+```
+
+The 2,076 groups produce 260 updates per epoch. The final update contains
+four groups. Evaluate 99 issues at steps 260, 520 and, if still improving,
+780. Keep the earliest maximum file MRR in `best.pt`. Stop after the first
+epoch without improvement over the previous best. Do not change live search.
+
+Ctrl+C leaves the last saved update intact. Only after the previous process
+has exited, check for recovery state and choose the matching command.
+
+```powershell
+if (Test-Path -LiteralPath .\caches\training\runs\pilot\latest.pt) {
+    python -m ml.train.fit --run pilot --resume --track
+} else {
+    python -m ml.train.fit --run pilot --track
+}
+```
+
+After training, run `python -m ml.train.pilot_report`. Only `completed` and
+`early_stopped` are final. The report checks the selected checkpoint's
+metadata. It does not repeat validation. Peak memory and throughput cover
+training updates only. Review the same run in notebook 33 with the base
+kernel, then clear outputs. Keep reports, weights and the tracking database local.
