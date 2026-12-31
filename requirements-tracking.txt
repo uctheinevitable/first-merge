@@ -2,3 +2,7 @@
 mlflow==3.19.0
 # Keep the API version already used by FastAPI in Anaconda base.
 opentelemetry-api==1.46.2
+# MLflow pulls in the Databricks client even for local tracking. This pair
+# preserves the certificate bundle already installed in Anaconda base.
+databricks-sdk==0.156.0
+certifi==2026.6.17
