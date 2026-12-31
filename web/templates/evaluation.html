@@ -36,10 +36,11 @@
 {% endmacro %}
 {% block body %}
 <div class="evaluation stack">
+{% if costs %}{% include 'brief_costs.html' %}{% endif %}
 {% if unavailable %}
   <section class="card stack" role="alert">
     <h2>Results unavailable</h2>
-    <p>Check PostgreSQL and confirm migration 003 is applied, then <a href="/evaluation">try again</a>.</p>
+    <p>Check PostgreSQL and apply pending migrations, then <a href="/evaluation">try again</a>.</p>
   </section>
 {% elif not result %}
   <section class="card stack">

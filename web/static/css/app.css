@@ -236,6 +236,8 @@ pre span { display:block }
   font-variant-numeric:tabular-nums slashed-zero; letter-spacing:-.04em;
 }
 .eval-scores>div:first-child dd,.eval-paths strong { color:var(--accent) }
+.evaluation .brief-costs { grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)) }
+.brief-costs dd { font-size:18px }
 .eval-filters { display:flex; flex-wrap:wrap; gap:8px }
 .eval-filters a { padding:8px 12px; font-size:14px; border-radius:8px; text-decoration:none }
 .eval-filters a:hover { text-decoration:underline }

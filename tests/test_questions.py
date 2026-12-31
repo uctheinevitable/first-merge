@@ -1,6 +1,7 @@
 """Sample data. Verify local question retrieval and isolation from the main brief."""
 
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 from uuid import UUID
@@ -10,10 +11,11 @@ import pytest
 
 from backend.brief import gemini, jobs
 from backend.brief.explanation import Explanation
-from backend.brief.first import Brief
+from backend.brief.first import Brief, cite
 from backend.brief.questions import Answer, answer
+from backend.retrieve.bm25 import Match
 from database.queries import indexing
-from database.queries.retrieval import Issue
+from database.queries.retrieval import Issue, Location
 
 
 @pytest.fixture
@@ -37,6 +39,23 @@ def issue(db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> tuple[int,
         statement = indexing.INSERT_CODE if key == 1 else indexing.INSERT_DOCS
         db.execute(statement, (file_id, UUID(int=key), "split_args", 1, 1, "d" * 64, text))
     return sid, Brief(Issue("demo/project", sha, 7, "Parser whitespace", ""), (), ())
+
+
+def test_broad_questions_use_direct_evidence_without_model_calls(
+    db: psycopg.Connection, issue: tuple[int, Brief], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sid, original = issue
+    body = "## Steps to reproduce\n1. Supply a quoted path.\n## Expected behavior\nKeep spaces."
+    db.execute("UPDATE issues SET body = %s", (body,))
+    reported = replace(original.issue, body=body)
+    test = Match(UUID(int=4), 1.0, Location("test_parser.py", None, 1, 1), "def test_path(): pass")
+    brief = Brief(reported, (), (), tests=(cite(reported, test, set()),))
+    monkeypatch.setattr(gemini, "_post", Mock(side_effect=AssertionError("Unexpected provider call")))
+    steps = answer(db, sid, brief, "How can I reproduce this issue?")
+    assert steps.local and steps.reported_steps == "1. Supply a quoted path."
+    tests = answer(db, sid, brief, "Which regression test should I run?")
+    assert tests.local and tests.claims[0].sources == brief.tests
+    assert db.execute("SELECT count(*) FROM llm_calls").fetchone() == (0,)
 
 
 def test_offline_sources_and_stale_issue(

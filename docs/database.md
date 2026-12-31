@@ -151,6 +151,20 @@ cover all question attempts for the current brief version. A question can
 create the accounting identity in `briefs` before any explanation exists.
 It never reserves generation or changes the cached explanation.
 
+## Brief cost reporting
+
+The Evaluation page and `python -m backend.brief.accounting` read the same
+ledger. Each completed explanation cache entry counts once. Prompt versions
+can produce separate entries for the same issue. Reading an existing result
+adds no attempts. Sum generation attempts per entry before computing means.
+The timer measures model attempts, excluding retrieval and backoff waits.
+
+Cost and latency have separate coverage counts. If an attempt has no usage
+or no applicable price, exclude the whole entry from the cost mean. Keep its
+time when all durations are known. Never average multiple currencies together.
+Other attempts include standalone provider checks, incomplete generations,
+agent calls and detached generation records. Questions have their own count.
+
 ## Evaluation storage
 
 Migration 003 stores one run per method and sample. Record the dataset revision,

@@ -3,6 +3,7 @@
 import psycopg
 
 from database.connection import connect
+from database.queries.accounting import report
 
 
 def main() -> None:
@@ -17,19 +18,22 @@ def main() -> None:
                 SELECT count(completed_at), count(*) FILTER (WHERE reserved_until > clock_timestamp())
                 FROM briefs
             """).fetchone()
-            calls = conn.execute("""
-                SELECT count(*), count(*) FILTER (WHERE outcome = 'pending'),
-                       count(*) FILTER (WHERE estimated_cost IS NULL)
-                FROM llm_calls
-            """).fetchone()
+            costs = report(conn)
     except psycopg.Error as error:
         raise SystemExit(f"Check PostgreSQL and migration 006 ({error.sqlstate}).") from None
-    assert cache is not None and calls is not None
+    assert cache is not None
     for model, currency, inputs, outputs in rates:
         print(f"{model} | {currency} per million tokens | input {inputs} | output {outputs}")
     print("Free tier · estimate at list price only")
     print(f"Cached explanations: {cache[0]} | Reserved: {cache[1]}")
-    print(f"LLM attempts: {calls[0]} | Pending: {calls[1]} | Unknown cost: {calls[2]}")
+    calls = costs.attempts + costs.question_attempts + costs.other_attempts
+    print(f"LLM attempts: {calls} | Pending: {costs.pending} | Unknown cost: {costs.unknown_cost}")
+    print(f"Completed brief attempts: {costs.attempts} | Questions: {costs.question_attempts} "
+          f"| Other: {costs.other_attempts}")
+    if costs.completed:
+        latency = f"{costs.mean_ms:.2f} ms" if costs.mean_ms is not None else "Unknown"
+        print(f"Average per brief: {costs.price_label} ({costs.priced}/{costs.completed} priced) "
+              f"| {latency} ({costs.timed}/{costs.completed} timed)")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,23 @@
 # FirstMerge changelog
 
+## v1.2 · Contribution briefs and tracking
+
+- Review commit-pinned evidence, suggested tests, reporter instructions,
+  contribution policies and a draft comment. All GitHub activity is read-only.
+- Import recent closed discussions. Verified fixes require a matching
+  closing commit and merged PR in the same repository.
+- Request optional Gemini explanations and ask issue-specific questions.
+  Questions select evidence locally. Broad reproduction and test questions
+  use direct local evidence when available. Source links still require review.
+- Save manual progress and stage history in PostgreSQL. Removing the local
+  repository index preserves tracking records.
+- Inspect generation latency, estimated list-price cost and measurement
+  coverage in Evaluation. The totals include retries and separate Q&A calls.
+
+Upgrading from v1.1 requires migrations 005–007. Run
+`python -m database.migrate` before starting the app. No reindex is required
+when the original pinned ZIP is available. Gemini is optional.
+
 ## v1.1 · Reranker training and evaluation
 
 **Live briefs keep hybrid search.** The Evaluation screen now compares

@@ -35,6 +35,8 @@ class Answer:
     sources: tuple[Citation, ...] = ()
     notice: str = ""
     usage: accounting.Usage | None = None
+    reported_steps: str = ""
+    local: bool = False
 
 
 def validate_question(value: str) -> str:
@@ -43,6 +45,25 @@ def validate_question(value: str) -> str:
     if not text or len(text) > LIMIT or not text.isprintable() or not tokenize(text):
         raise ValueError(f"Enter a question of 1–{LIMIT} characters on one line.")
     return text
+
+
+def _direct(brief: Brief, question: str, words: set[str]) -> Answer | None:
+    """Use direct evidence for broad requests. Preserve retrieval for specific symbols."""
+    specific = words - _COMMON - {"regression", "pytest", "please", "bug", "here", "locally"}
+    if any(len(term) > 2 for term in specific):
+        return None
+    if words & {"reproduce", "reproduction", "trigger"} and brief.reported_steps:
+        return Answer(question, reported_steps=brief.reported_steps, local=True)
+    if words & {"test", "tests", "testing", "pytest", "regression"} and brief.tests:
+        claims = [Claim("Start with this suggested test file. Check whether it covers the reported case.",
+                        (brief.tests[0],))]
+        if len(brief.tests) > 1:
+            claims.append(Claim("Check these related tests for existing coverage.", brief.tests[1:]))
+        if brief.runner:
+            claims.append(Claim("Documented example for review: " + brief.runner.preview[0].strip(),
+                                (brief.runner,)))
+        return Answer(question, tuple(claims), local=True)
+    return None
 
 
 def _task(words: set[str]) -> str:
@@ -108,6 +129,12 @@ def answer(
     question = validate_question(question)
     words = set(tokenize(question))
     try:
+        direct = _direct(brief, question, words)
+        if direct:
+            with conn.transaction():
+                if load_issue(conn, snapshot_id, brief.issue.number) != brief.issue:
+                    raise ValueError("Issue changed.")
+            return direct
         focused = _focus(conn, snapshot_id, brief, words, root)
     except (ValueError, OSError, psycopg.Error):
         return Answer(question, notice="Cannot read this snapshot. Reload the brief and retry.")

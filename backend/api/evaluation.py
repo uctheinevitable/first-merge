@@ -9,6 +9,7 @@ from backend.api.comparisons import METRICS, comparisons
 from backend.api.pilot_results import pilot_results
 from backend.api.ranking_reports import ranking_report
 from database.connection import connect
+from database.queries.accounting import report as cost_report
 from ml.data.benchmarks import CACHE, DATASETS
 from ml.eval.report import report
 
@@ -83,13 +84,14 @@ def _evidence(conn: psycopg.Connection, run: int) -> list[Evidence]:
 def dashboard(outcome: str, page: int) -> dict[str, object]:
     """Keep the last completed baseline visible while a newer run is in progress."""
     with connect() as conn:
+        costs = cost_report(conn)
         row = conn.execute("""
             SELECT id FROM evaluation_runs
             WHERE method = 'bm25' AND split_name = 'validation' AND status = 'completed'
             ORDER BY finished_at DESC, id DESC LIMIT 1
         """).fetchone()
         if row is None:
-            return {}
+            return {"costs": costs}
         data = report(conn, row[0])
         items = _evidence(conn, row[0])
 
@@ -102,6 +104,7 @@ def dashboard(outcome: str, page: int) -> dict[str, object]:
     digest = str(data["manifest_sha256"])
     instances = {i.instance for i in items}
     return {
+        "costs": costs,
         "pilot": pilot_results(REPORTS, CACHE.parent / "training", digest,
                                {i.instance: i.targets for i in items}),
         "tables": comparisons(REPORTS, digest, instances),

@@ -29,6 +29,11 @@
     <div class="stack tight" aria-live="polite">
       <h3>{{ answer.question }}</h3>
       {% if answer.notice %}<p class="warning">{{ answer.notice }}</p>{% endif %}
+      {% if answer.reported_steps %}
+        <p>Review the reporter’s setup and compare the expected and actual behavior before making a change.</p>
+        <a href="https://github.com/{{ job.result.issue.repository }}/issues/{{ job.number }}" target="_blank" rel="noopener noreferrer">Reported steps · Issue #{{ job.number }} ↗</a>
+        <pre><code>{{ answer.reported_steps }}</code></pre>
+      {% endif %}
       {% for claim in answer.claims %}
         <p>{{ claim.text }}</p>
         {% for source in claim.sources %}
@@ -36,7 +41,9 @@
           <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer"><code>{{ loc.path }} · L{{ loc.start_line }}{% if loc.end_line != loc.start_line %}–{{ loc.end_line }}{% endif %}</code> ↗</a>
         {% endfor %}
       {% endfor %}
-      {% if answer.claims %}
+      {% if answer.local %}
+        <small>Local evidence · Unverified. No model call or tests run.</small>
+      {% elif answer.claims %}
         <small>Gemini answer · Verify the linked lines.</small>
       {% elif answer.sources %}
         <h3>Local matches</h3>

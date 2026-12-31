@@ -1,0 +1,32 @@
+{# Live provider usage has a different population from the validation results below. #}
+<section class="card stack" id="brief-costs" aria-labelledby="cost-title">
+  <div class="between">
+    <h2 id="cost-title">Brief generation</h2>
+    <span class="badge">Local usage · Free tier</span>
+  </div>
+  {% if costs.completed %}
+  <dl class="eval-scores brief-costs">
+    <div><dt>Completed briefs</dt><dd>{{ costs.completed }}</dd></div>
+    <div><dt>Generation attempts</dt><dd>{{ costs.attempts }}</dd></div>
+    <div>
+      <dt>Average time per brief</dt>
+      <dd>{{ value(costs.mean_ms, 'ms') if costs.mean_ms is not none else 'Unknown' }}</dd>
+      <small>{{ costs.timed }} of {{ costs.completed }} timed</small>
+    </div>
+    <div>
+      <dt>Average cost per brief</dt>
+      <dd>{{ costs.price_label }}</dd>
+      <small>{{ costs.priced }} of {{ costs.completed }} priced · estimate at list price</small>
+    </div>
+  </dl>
+  <p>Each saved explanation version counts once. Times include model attempts and retries. Cache views, search time and retry waits are excluded.</p>
+  {% else %}
+  <p>No completed explanations yet. <a href="/">Open a live issue</a> and choose Explain issue to record a generation.</p>
+  {% endif %}
+  <details>
+    <summary>Call breakdown</summary>
+    <p>Outside the averages · {{ costs.question_attempts }} question attempts and {{ costs.other_attempts }} other attempts, including sample checks and unfinished generations.</p>
+    <p>Across all calls · {{ costs.pending }} pending and {{ costs.unknown_cost }} with unknown cost. A missing value excludes that brief from the corresponding average.</p>
+    <small>List prices estimate what the same tokens would cost on a paid plan. FirstMerge does not read billing data.</small>
+  </details>
+</section>

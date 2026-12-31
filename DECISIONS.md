@@ -529,3 +529,10 @@ Key contributions by GitHub issue ID because different repositories reuse issue
 numbers. Retain display metadata and stage history when an index is removed.
 Record the current stage and its history event atomically. Repeated selections
 do not create events, and closing an issue never marks a contribution merged.
+
+## Step 10.12 — Report costs per completed explanation version
+
+Aggregate retries before averaging. Report separate denominators for known
+prices and latency. Keep question calls, sample checks and incomplete or
+detached generations outside the averages. Use reporter steps and suggested
+tests directly for broad questions when the brief already has that evidence.

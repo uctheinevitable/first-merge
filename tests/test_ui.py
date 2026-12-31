@@ -678,6 +678,33 @@ def test_empty_evaluation(evaluation_db: psycopg.Connection) -> None:
     assert "Sample data" not in page and "0.00%" not in page
 
 
+def test_costs_without_validation_run(evaluation_db: psycopg.Connection) -> None:
+    """Sample data. Real usage is independent of the offline evaluation dataset."""
+    from database.queries import accounting
+
+    db = evaluation_db
+    assert "No completed explanations yet" in fetch("/evaluation")
+    sid = indexing.begin_snapshot(db, 42, "demo/project", "a" * 40)
+    db.execute("""
+        INSERT INTO issues (github_id, repository_id, number, title, state, labels, assignees,
+                            created_at, updated_at)
+        VALUES (1, 42, 7, 'Sample data', 'open', '{}', '{}', now(), now())
+    """)
+    row = db.execute("""
+        INSERT INTO briefs (snapshot_id, issue_id, content_hash, model, prompt_version,
+                            explanation, completed_at)
+        VALUES (%s, 1, %s, %s, 'v1', '[{"text":"Sample data","references":["sample"]}]', now())
+        RETURNING id
+    """, (sid, "b" * 64, gemini.MODEL)).fetchone()
+    assert row
+    call = accounting.begin(db, gemini.MODEL, brief_id=row[0])
+    accounting.finish(db, call, "success", 250, input_tokens=1000, output_tokens=100)
+    page = fetch("/evaluation")
+    assert "No completed BM25 validation run" in page
+    assert "USD 0.00055" in page and "250.00 ms" in page
+    assert "1 of 1 priced" in page and "estimate at list price" in page
+
+
 def test_evaluation_results(evaluation_db: psycopg.Connection) -> None:
     from database.queries.evaluation import Prediction, finish_run, save_result
     from ml.data.split import Instance

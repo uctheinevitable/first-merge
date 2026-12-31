@@ -20,7 +20,10 @@ def result(monkeypatch: pytest.MonkeyPatch) -> Search:
         for i in range(1, 52)
     ]
     doc = Match(UUID(int=52), 1, Location("README.md", None, 1, 1), "Help")
-    found = Search(issue, chunks, [doc], {}, "Hybrid", "", 0)
+    found = Search(
+        issue=issue, candidates=chunks, docs=[doc], reasons={},
+        method="Hybrid", notice="", omitted=0, tests=[], runner=None,
+    )
     monkeypatch.setattr(pilot, "connect", MagicMock())
     monkeypatch.setattr(pilot, "search", Mock(return_value=found))
     return found

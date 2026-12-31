@@ -2,8 +2,25 @@
 
 FirstMerge helps contributors find code related to a GitHub issue and prepare a tested pull request locally.
 
-[What's new in v1.1](CHANGELOG.md) covers local reranker training and the
-decision to keep hybrid search in live briefs.
+[What's new in v1.2](CHANGELOG.md) covers contribution briefs, issue questions,
+manual tracking and usage reporting.
+
+## From issue to contribution
+
+Apply local migrations with `python -m database.migrate`. For a repository
+already imported and indexed, run `python -m backend.ingest.history OWNER/REPO`
+to add recent closed discussions. Start `python -m uvicorn backend.main:app`
+and open [the issue board](http://127.0.0.1:8000/). Choose an issue to review
+the patch trail, suggested tests, contribution rules and similar discussions.
+Select **Track contribution** to save progress locally. FirstMerge does not
+assign issues, post comments or open pull requests.
+
+The local brief works without a Gemini key. For optional explanations, read
+[the provider setup](docs/database.md#gemini-provider-check) before enabling a
+free-tier key. Google may use public issue text and excerpts to improve its
+products. Check the project's AI policy and verify claims against the linked
+code. Use [Evaluation](http://127.0.0.1:8000/evaluation#brief-costs) or
+`python -m backend.brief.accounting` to inspect list-price estimates.
 
 ## Issue search
 

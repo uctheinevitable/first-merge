@@ -85,3 +85,74 @@ def usage(conn: psycopg.Connection, brief_id: int, purpose: Purpose = "brief") -
         """, (brief_id, purpose)).fetchone()
         assert row is not None
         return row
+
+
+@dataclass(frozen=True)
+class BriefCosts:
+    """Coverage counts make missing response metadata visible beside each average."""
+
+    completed: int
+    attempts: int
+    priced: int
+    timed: int
+    mean_cost: Decimal | None
+    currency: str | None
+    mean_ms: Decimal | None
+    question_attempts: int
+    other_attempts: int
+    pending: int
+    unknown_cost: int
+
+    @property
+    def price_label(self) -> str:
+        """Keep sub-cent estimates readable without rounding unknown usage to zero."""
+        if self.mean_cost is None:
+            return "Mixed currencies" if self.priced else "Unknown"
+        return f"{self.currency} {self.mean_cost:.12f}".rstrip("0").rstrip(".")
+
+
+def report(conn: psycopg.Connection) -> BriefCosts:
+    """Weight each completed cache entry once, regardless of retry count or page views.
+
+    Include failed attempts in the cost and time of a successful generation.
+    A missing measurement excludes that brief only from the affected average.
+    Never add currencies together. Unattached calls include sample checks and
+    historical calls retained after a repository was removed.
+    """
+    with conn.cursor(row_factory=class_row(BriefCosts)) as cursor:
+        row = cursor.execute("""
+            WITH per_brief AS (
+                SELECT b.id, count(c.id) AS attempts,
+                       CASE WHEN count(c.estimated_cost) = count(c.id)
+                                 AND count(DISTINCT p.currency) = 1
+                            THEN sum(c.estimated_cost) END AS cost,
+                       min(p.currency) AS currency,
+                       CASE WHEN count(c.latency_ms) = count(c.id)
+                            THEN sum(c.latency_ms) END AS elapsed
+                FROM briefs b
+                LEFT JOIN llm_calls c ON c.brief_id = b.id AND c.purpose = 'brief'
+                LEFT JOIN model_pricing p ON p.id = c.pricing_id
+                WHERE b.completed_at IS NOT NULL
+                GROUP BY b.id
+            ), totals AS (
+                SELECT count(*) AS completed, coalesce(sum(attempts), 0)::bigint AS attempts,
+                       count(cost) AS priced, count(elapsed) AS timed,
+                       CASE WHEN count(DISTINCT currency) FILTER (WHERE cost IS NOT NULL) = 1
+                            THEN avg(cost) END AS mean_cost,
+                       CASE WHEN count(DISTINCT currency) FILTER (WHERE cost IS NOT NULL) = 1
+                            THEN min(currency) FILTER (WHERE cost IS NOT NULL) END AS currency,
+                       avg(elapsed) AS mean_ms
+                FROM per_brief
+            ), ledger AS (
+                SELECT count(*) AS calls, count(*) FILTER (WHERE purpose = 'question') AS questions,
+                       count(*) FILTER (WHERE outcome = 'pending') AS pending,
+                       count(*) FILTER (WHERE estimated_cost IS NULL) AS unknown_cost
+                FROM llm_calls
+            )
+            SELECT t.*, l.questions AS question_attempts,
+                   l.calls - t.attempts - l.questions AS other_attempts,
+                   l.pending, l.unknown_cost
+            FROM totals t CROSS JOIN ledger l
+        """).fetchone()
+        assert row is not None
+        return row

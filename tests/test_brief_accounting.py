@@ -94,3 +94,50 @@ def test_unknown_price_and_separate_purposes(db: psycopg.Connection, sample: tup
     assert accounting.usage(db, key, "question") == accounting.Usage(1, 1, 2, 50, None, None)
     db.execute("DELETE FROM repositories WHERE github_id = 42")
     assert db.execute("SELECT brief_id, response_model FROM llm_calls").fetchone() == (None, "unpriced")
+
+
+def test_cost_report_weights_versions_instead_of_attempts(
+    db: psycopg.Connection, sample: tuple[int, Brief],
+) -> None:
+    sid, brief = sample
+    claims = [{"text": "Sample data", "references": [brief.code[0].evidence_id]}]
+    first = cache.acquire(db, sid, brief, MODEL, "v1")
+    second = cache.acquire(db, sid, brief, MODEL, "v2")
+    call = accounting.begin(db, MODEL, brief_id=first.brief_id)
+    accounting.finish(db, call, "success", 150, input_tokens=1000, output_tokens=100)
+    cache.publish(db, first, brief, claims)
+    retry = accounting.begin(db, MODEL, brief_id=second.brief_id)
+    accounting.finish(db, retry, "invalid", 50, input_tokens=1000, output_tokens=0)
+    last = accounting.begin(db, MODEL, brief_id=second.brief_id)
+    accounting.finish(db, last, "success", 200, input_tokens=2000, output_tokens=0)
+    cache.publish(db, second, brief, claims)
+    assert cache.acquire(db, sid, brief, MODEL, "v2").explanation == claims
+    question = accounting.begin(db, MODEL, brief_id=first.brief_id, purpose="question")
+    accounting.finish(db, question, "success", 999, input_tokens=50, output_tokens=50)
+    probe = accounting.begin(db, MODEL, brief_id=None)
+    accounting.finish(db, probe, "success", 999, input_tokens=50, output_tokens=50)
+    pending = cache.acquire(db, sid, brief, MODEL, "v3")
+    accounting.begin(db, MODEL, brief_id=pending.brief_id)
+    result = accounting.report(db)
+    assert (result.completed, result.attempts, result.priced, result.timed) == (2, 3, 2, 2)
+    assert result.price_label == "USD 0.000725" and result.mean_ms == Decimal("200")
+    assert (result.question_attempts, result.other_attempts, result.pending) == (1, 2, 1)
+
+
+def test_missing_usage_excludes_price_but_preserves_latency(
+    db: psycopg.Connection, sample: tuple[int, Brief],
+) -> None:
+    sid, brief = sample
+    slot = cache.acquire(db, sid, brief, MODEL, "v1")
+    limited = accounting.begin(db, MODEL, brief_id=slot.brief_id)
+    accounting.finish(db, limited, "rate_limited", 30)
+    success = accounting.begin(db, MODEL, brief_id=slot.brief_id)
+    accounting.finish(db, success, "success", 120, input_tokens=12, output_tokens=9)
+    cache.publish(db, slot, brief, [{"text": "Sample data", "references": [brief.code[0].evidence_id]}])
+    report = accounting.report(db)
+    assert report.mean_cost is None and report.priced == 0 and report.unknown_cost == 1
+    assert report.timed == 1 and report.mean_ms == 150
+    db.execute("DELETE FROM repositories WHERE github_id = 42")
+    detached = accounting.report(db)
+    assert detached.completed == 0 and detached.other_attempts == 2
+    assert detached.mean_ms is None and detached.mean_cost is None
