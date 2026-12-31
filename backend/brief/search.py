@@ -10,6 +10,7 @@ from uuid import UUID
 
 import psycopg
 
+from backend.brief.reproduction import related_tests, runner_line, runner_section
 from backend.index.bm25 import build_collections
 from backend.index.fixed_chunks import VERSION
 from backend.index.tokenizer import tokenize
@@ -37,6 +38,8 @@ class Search:
     method: str
     notice: str
     omitted: int
+    tests: list[tuple[Match, str]]
+    runner: Match | None
 
 
 @lru_cache(maxsize=1)
@@ -110,14 +113,25 @@ def search(
                     signals.append(f"Semantic rank {hit.dense_rank}")
                 reasons[hit.chunk_id] = " · ".join(signals)
 
+    progress("Finding related tests and documented test instructions")
+    tests = related_tests(rows["code"], code, issue)
+    section = runner_section(rows["docs"])
     progress("Checking citations and preparing previews")
-    keys = [key for key, _ in code + docs]
+    keys = [key for key, _ in code + docs] + list(tests)
+    if section is not None:
+        keys.append(section)
     with conn.transaction():
         sources = retrieval.sources(conn, snapshot_id, keys) if keys else {}
         if (retrieval.load_issue(conn, snapshot_id, number) != issue
                 or indexing.existing_files(conn, snapshot_id) != before
                 or any(key not in sources for key in keys)):
             raise ValueError("Issue or indexed snapshot changed during analysis. Retry the search.")
-    return Search(issue, [Match(key, score, *sources[key]) for key, score in code],
+    # Reuse the original match for overlapping results. Supplemental matches
+    # carry no retrieval score and never enter the confidence calculation.
+    matches = {key: Match(key, score, *sources[key]) for key, score in code}
+    related = [(matches[key] if key in matches else Match(key, 0.0, *sources[key]), reason)
+               for key, reason in tests.items()]
+    runner = runner_line(Match(section, 0.0, *sources[section])) if section is not None else None
+    return Search(issue, list(matches.values()),
                   [Match(key, score, *sources[key]) for key, score in docs],
-                  reasons, method, notice, omitted)
+                  reasons, method, notice, omitted, related, runner)

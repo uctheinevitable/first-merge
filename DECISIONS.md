@@ -456,3 +456,10 @@ Use IDs derived from the issue number, pinned source URL and chunk UUID.
 Ranks can change and unchanged chunks can recur across commits. Accept only
 IDs present in the current brief and reject the entire claim's reference list
 if any ID is unknown. This checks provenance, not whether the text supports a claim.
+
+## Step 10.2 — Keep test discovery separate from the evaluated ranking
+
+Preserve the five ranked files and confidence threshold. Suggest up to three
+distinct Python tests using names and shared terms across the indexed snapshot.
+This can find tests beyond the ranked files but cannot prove coverage. Quote
+test commands only from pinned documentation and never execute repository text.

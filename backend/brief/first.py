@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 import psycopg
 
 from backend.brief.evidence import evidence_id, source_url
+from backend.brief.reproduction import reported_steps
 from backend.brief.search import search
 from backend.index.bm25 import ROOT
 from backend.index.tokenizer import tokenize
@@ -49,11 +50,39 @@ class Brief:
     method: str = "BM25"
     notice: str = ""
     omitted: int = 0
+    tests: tuple[Citation, ...] = ()
+    runner: Citation | None = None
+
+    @property
+    def evidence(self) -> tuple[Citation, ...]:
+        """A ranked hit can also appear in the reproduction checklist."""
+        ranked = self.code + self.docs
+        extra = self.tests + ((self.runner,) if self.runner else ())
+        return ranked + tuple(item for item in extra if item not in ranked)
+
+    @property
+    def reported_steps(self) -> str:
+        """Keep reporter-supplied text separate from FirstMerge's checklist."""
+        return reported_steps(self.issue.body)
+
+    @property
+    def reproduction_steps(self) -> tuple[str, ...]:
+        """Keep the CLI and page consistent when evidence is incomplete."""
+        return (
+            "Compare the reported input, environment and expected behavior with this commit.",
+            ("Inspect the suggested tests for the reported case. If missing, add a regression case."
+             if self.tests else
+             "No matching Python tests found. Look for the nearest suite and add a regression case."),
+            ("Review the documented example and project setup before testing in your own checkout."
+             if self.runner else
+             "No test command identified. Check the project's setup and testing guide first."),
+            "Confirm the case fails before the fix, then passes after it. Check the surrounding suite.",
+        )
 
     def __post_init__(self) -> None:
         """Reject mixed snapshots and ambiguous IDs before exposing a brief."""
         seen: set[str] = set()
-        for item in self.code + self.docs:
+        for item in self.evidence:
             url = source_url(self.issue, item.match.location)
             expected = evidence_id(self.issue.number, url, item.match.chunk_id)
             if item.url != url or item.evidence_id != expected:
@@ -70,7 +99,7 @@ class Brief:
         """
         if not isinstance(references, list) or not references:
             raise ValueError("Expected a nonempty list of evidence IDs.")
-        allowed = {item.evidence_id: item for item in self.code + self.docs}
+        allowed = {item.evidence_id: item for item in self.evidence}
         if any(not isinstance(key, str) or key not in allowed for key in references):
             raise ValueError("Unknown evidence ID for this brief.")
         return tuple(allowed[key] for key in references)
@@ -124,15 +153,30 @@ def build_brief(
     issue = result.issue
     terms = set(tokenize(issue.text))
     files: dict[str, Citation] = {}
+    test_reasons = {hit.chunk_id: reason for hit, reason in result.tests}
     for hit in result.candidates:
         if hit.location.path not in files:
-            files[hit.location.path] = cite(issue, hit, terms, result.reasons.get(hit.chunk_id, ""))
+            reasons = (result.reasons.get(hit.chunk_id), test_reasons.get(hit.chunk_id))
+            files[hit.location.path] = cite(issue, hit, terms, " · ".join(filter(None, reasons)))
         if len(files) == 5:
             break
-    return Brief(
-        issue, tuple(files.values()), tuple(cite(issue, hit, terms) for hit in result.docs),
-        result.method, result.notice, result.omitted,
-    )
+    docs = tuple(cite(issue, hit, terms) for hit in result.docs)
+    tests = []
+    for hit, reason in result.tests:
+        ranked = files.get(hit.location.path)
+        if ranked and ranked.match.chunk_id == hit.chunk_id:
+            tests.append(ranked)
+        else:
+            tests.append(cite(issue, hit, terms, reason))
+    runner = None
+    if result.runner:
+        # A one-line section can already be a ranked documentation hit.
+        runner = next((doc for doc in docs if doc.match.chunk_id == result.runner.chunk_id
+                       and doc.match.location == result.runner.location), None)
+        if runner is None:
+            runner = cite(issue, result.runner, terms)
+    return Brief(issue, tuple(files.values()), docs, result.method, result.notice,
+                 result.omitted, tuple(tests), runner)
 
 
 def _display(text: str) -> str:
@@ -164,7 +208,19 @@ def main() -> None:
         print(f"Low confidence · {brief.confidence_warning}")
     if brief.omitted:
         print(f"Semantic query tokens omitted: {brief.omitted}. BM25 used the full issue.")
-    for heading, citations in (("Code", brief.code), ("Documentation", brief.docs)):
+    print("\nHow to reproduce · No tests run by FirstMerge")
+    if excerpt := brief.reported_steps:
+        print("From the issue (unverified):")
+        for line in excerpt.splitlines():
+            print("  |", _display(line))
+    for step, instruction in enumerate(brief.reproduction_steps, 1):
+        print(f"{step}. {instruction}")
+    if brief.runner:
+        print(f"Documented example [{brief.runner.evidence_id}]:",
+              _display(brief.runner.preview[0].strip()))
+        print(brief.runner.url)
+    for heading, citations in (("Code", brief.code), ("Suggested tests", brief.tests),
+                               ("Documentation", brief.docs)):
         print(f"\n{heading}")
         if not citations:
             print("No matches. Try another issue or check the indexed files.")
@@ -173,7 +229,7 @@ def main() -> None:
             print(f"\n[{item.evidence_id}] {_display(loc.path)} L{loc.start_line}-L{loc.end_line} "
                   f"{_display(item.title)}")
             if item.reason:
-                print(item.reason)
+                print(" · ".join(_display(part) for part in item.reason.split(" · ")))
             if item.keywords:
                 print("Matched terms in path or text:", _display(", ".join(item.keywords)))
             for number, line in enumerate(item.preview, item.preview_start):

@@ -96,6 +96,30 @@ def test_top_five_files_preserve_first_hit_and_semantic_only_matches(
     assert brief.code[-1].reason == "Semantic rank 6"
 
 
+def test_supplemental_evidence_outside_top_five(
+    db: psycopg.Connection, snapshot: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sample data. A separate test suggestion must leave all five code slots intact."""
+    for i in range(6):
+        path = f"src/module{i}.py" if i < 5 else "tests/test_parse.py"
+        file_id = indexing.save_file(db, snapshot, path, "b" * 64, VERSION)
+        db.execute(indexing.INSERT_CODE, (file_id, UUID(int=i + 1), "window-0-1", 1, 1,
+                                         "c" * 64, "pass"))
+    guide = indexing.save_file(db, snapshot, "CONTRIBUTING.md", "a" * 64, "docs")
+    db.execute(indexing.INSERT_DOCS, (guide, UUID(int=7), "Testing", 3, 4,
+                                     "d" * 64, "# Testing\npytest -q"))
+    semantic = [UUID(int=i) for i in range(1, 6)]
+    monkeypatch.setattr(search, "_semantic", Mock(return_value=(semantic, 0)))
+    monkeypatch.setattr(search, "rank", Mock(return_value=[]))
+    brief = build_brief(db, snapshot, 7, root=tmp_path)
+    assert len(brief.code) == 5 and not brief.docs
+    assert [item.match.location.path for item in brief.tests] == ["tests/test_parse.py"]
+    assert brief.runner and brief.runner.url.endswith("CONTRIBUTING.md?plain=1#L4")
+    assert brief.resolve([brief.tests[0].evidence_id, brief.runner.evidence_id]) == (
+        brief.tests[0], brief.runner,
+    )
+
+
 def test_changed_issue_cannot_publish_stale_matches(
     db: psycopg.Connection, snapshot: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

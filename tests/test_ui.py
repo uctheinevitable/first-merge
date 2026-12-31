@@ -155,6 +155,23 @@ def test_live_brief(db: psycopg.Connection, brief_page: str) -> None:
     assert "https://github.com/demo/project/blob/" + "b" * 40 + "/src/main.py#L4-L5" in trail
     assert "&lt;em&gt;parse&lt;/em&gt;" in trail and "&lt;script&gt;" in trail
     assert "No matching documentation" in trail and "Sample data" not in trail
+    assert "No matching Python tests" in trail and "No test command identified" in trail
+
+
+def test_reproduction_trail(db: psycopg.Connection, brief_page: str) -> None:
+    """Sample data. Ranked tests and documentation may also supply the checklist."""
+    sid = indexing.begin_snapshot(db, 42, "demo/project", "b" * 40)
+    test_id = indexing.save_file(db, sid, "tests/test_parse.py", "a" * 64, "v1")
+    db.execute(indexing.INSERT_CODE, (test_id, UUID(int=1), "test_parse", 8, 8,
+                                     "d" * 64, "def test_parse(): assert '<script>'"))
+    guide = indexing.save_file(db, sid, "README.md", "c" * 64, "docs")
+    db.execute(indexing.INSERT_DOCS, (guide, UUID(int=2), "Parse", 3, 4,
+                                     "e" * 64, "# Parse\npytest -q"))
+    trail = poll_brief(fetch(brief_page))
+    assert "How to reproduce" in trail and "Suggested tests (1)" in trail
+    assert "tests/test_parse.py#L8" in trail and "&lt;script&gt;" in trail
+    assert "README.md?plain=1#L4" in trail and "pytest -q" in trail
+    assert "FirstMerge has not run these tests" in trail
 
 
 @pytest.mark.parametrize("shared", [True, False])
