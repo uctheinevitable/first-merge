@@ -26,6 +26,7 @@ UPSERT_REPOSITORY = """
 """
 
 UPSERT_ISSUE = """
+    WITH refreshed AS (
     INSERT INTO issues (
         github_id, repository_id, number, title, body, state,
         labels, assignees, created_at, updated_at
@@ -39,7 +40,15 @@ UPSERT_ISSUE = """
         labels = EXCLUDED.labels,
         assignees = EXCLUDED.assignees,
         updated_at = EXCLUDED.updated_at,
-        pr_links_checked_at = NULL
+        pr_links_checked_at = NULL,
+        closed_at = NULL,
+        closing_commit_sha = NULL,
+        history_checked_at = NULL
+    WHERE issues.updated_at <= EXCLUDED.updated_at
+    RETURNING github_id
+    )
+    -- A reopened issue no longer has a current closing PR. Retain ordinary links.
+    DELETE FROM issue_pr_links WHERE closes_issue AND issue_id IN (SELECT github_id FROM refreshed)
 """
 
 CLOSE_MISSING = """

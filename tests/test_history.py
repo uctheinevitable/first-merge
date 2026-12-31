@@ -1,126 +1,123 @@
-"""Sample data only. Historical archives and GitHub responses are local fixtures."""
+"""Sample data. Exercise real pagination and PostgreSQL with a mocked GitHub transport."""
 
-from pathlib import Path
 from unittest.mock import Mock
-from zipfile import ZipFile
 
-import duckdb
+import psycopg
 import pytest
 
-from backend.ingest.github import GitHubClient, GitHubError
-from backend.ingest.snapshot import Snapshot, fetch_snapshot
-from ml.data import history
-from ml.data.history import Case, summarize, verify
-from ml.data.patches import parse_patch
-from ml.data.split import Instance, Partition, manifest_bytes
+from backend.ingest.github import GitHubError, RateLimited
+from backend.ingest.history import sync_history
+from backend.ingest.history_source import HistoryClient
+from backend.ingest.sync import sync_issues
 
 
+NAME = "demo/project"
+REPO = {"id": 42, "full_name": NAME, "visibility": "public"}
+WHEN = "2026-01-03T12:00:00Z"
 SHA = "a" * 40
-ROW = Instance("demo/repo", "demo__repo-1", SHA)
-PATCH = """diff --git a/old.py b/new.py
-rename from old.py
-rename to new.py
---- a/old.py
-+++ b/new.py
-@@ -1,2 +1,2 @@
- keep
--old
-+new
-@@ -4,0 +5,2 @@
-+extra
-+another
-"""
+ISSUE = {
+    "id": 101, "number": 7, "state": "closed", "title": "Sample data", "body": None,
+    "labels": [], "assignees": [], "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": WHEN, "closed_at": WHEN,
+}
+EVENT = {"event": "closed", "created_at": WHEN, "commit_id": SHA}
+PULL = {
+    "id": 201, "number": 9, "title": "Fix sample", "state": "closed", "merged_at": WHEN,
+    "updated_at": WHEN, "merge_commit_sha": SHA, "base": {"repo": {"id": 42}},
+}
 
 
-def test_rename_and_multiple_hunks() -> None:
-    change, = parse_patch(PATCH)
-    assert change.path == "old.py"
-    assert change.removed == (2,)
-    assert change.inserted_after == (2, 4)
-    assert change.original == ((1, "keep"), (2, "old"))
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    transport = Mock()
+    monkeypatch.setattr(HistoryClient, "_get", transport)
+    return transport
 
 
-def test_deletion_and_header_like_content() -> None:
-    change, = parse_patch(
-        "diff --git a/a.py b/a.py\n--- a/a.py\n+++ /dev/null\n"
-        "@@ -1 +0,0 @@\n--- content\n\\ No newline at end of file\n"
+def test_pages_and_exact_merge_only(db: psycopg.Connection, api: Mock) -> None:
+    next_page = '<https://invalid.example/>; rel="next"'
+    api.side_effect = [
+        (REPO, ""), ([{"pull_request": {}}], next_page), ([ISSUE, ISSUE], ""),
+        ([{"event": "referenced"}, dict(EVENT, created_at=ISSUE["created_at"])], next_page),
+        ([EVENT], ""), ([
+            dict(PULL, id=202, merged_at=None), dict(PULL, id=203, merge_commit_sha="b" * 40),
+            dict(PULL, id=204, base={"repo": {"id": 99}}),
+        ], next_page), ([PULL, PULL], ""),
+    ]
+    result = sync_history(db, NAME)
+    assert result.saved == 1 and result.fixes == [(7, 9, "Fix sample")]
+    assert all(call.args[0].startswith("/repos/demo/project") for call in api.call_args_list)
+    assert api.call_args_list[-1].args[0].endswith(f"commits/{SHA}/pulls?per_page=100&page=2")
+    assert db.execute("SELECT issues_synced_at FROM repositories").fetchone() == (None,)
+    assert db.execute("SELECT count(*) FROM pull_requests").fetchone() == (1,)
+    api.side_effect = [(REPO, ""), ([ISSUE], "")]
+    again = sync_history(db, NAME)
+    assert again.cached == 1 and again.fixes == result.fixes
+
+
+def test_rate_limit_resumes_without_publishing_partial_links(
+    db: psycopg.Connection, api: Mock,
+) -> None:
+    batch = ([ISSUE, dict(ISSUE, id=102, number=8)], "")
+    api.side_effect = [
+        (REPO, ""), batch, ([dict(EVENT, commit_id=None)], ""), ([EVENT], ""),
+        ([PULL], 'rel="next"'), RateLimited(600),
+    ]
+    with pytest.raises(RateLimited):
+        sync_history(db, NAME)
+    assert db.execute("SELECT number FROM issues").fetchall() == [(7,)]
+    assert db.execute("SELECT count(*) FROM issue_pr_links").fetchone() == (0,)
+    api.side_effect = [(REPO, ""), batch, ([EVENT], ""), ([PULL], "")]
+    resumed = sync_history(db, NAME)
+    assert (resumed.cached, resumed.saved) == (1, 1)
+    assert resumed.fixes == [(8, 9, "Fix sample")]
+
+
+def test_reopening_and_stale_history_cannot_restore_old_fix(
+    db: psycopg.Connection, api: Mock,
+) -> None:
+    api.side_effect = [(REPO, ""), ([ISSUE], ""), ([EVENT], ""), ([PULL], "")]
+    sync_history(db, NAME)
+    board = Mock()
+    reopened = dict(ISSUE, state="open", updated_at="2026-01-04T00:00:00Z")
+    board.repository_issues.return_value = (REPO, iter([reopened]))
+    board.unlinked_issues.return_value = {}
+    sync_issues(db, NAME, client=board)
+    api.side_effect = [(REPO, ""), ([ISSUE], ""), ([EVENT], ""), ([PULL], "")]
+    assert sync_history(db, NAME).skipped == 1
+    assert db.execute("SELECT state, closed_at, history_checked_at FROM issues").fetchone() == (
+        "open", None, None,
     )
-    assert change.original == ((1, "-- content"),)
-    assert change.excluded is None
+    assert db.execute("SELECT count(*) FROM issue_pr_links").fetchone() == (0,)
 
 
-def test_file_and_issue_exclusions_are_separate() -> None:
-    patch = (
-        "diff --git a/n.py b/n.py\n--- /dev/null\n+++ b/n.py\n@@ -0,0 +1 @@\n+new\n"
-        "diff --git a/a.md b/a.md\n--- a/a.md\n+++ b/a.md\n@@ -1 +1 @@\n-old\n+new\n"
-    )
-    cases = [Case(ROW, tuple(parse_patch(patch))), Case(ROW, (), "invalid")]
-    assert summarize(cases) == {
-        "validation_instances": 2, "with_python_targets": 0, "no_python_target": 1,
-        "patch_errors": {"invalid": 1}, "excluded_files": {"new_file": 1, "non_python": 1},
-    }
+def test_old_closure_and_mentions_do_not_qualify(db: psycopg.Connection, api: Mock) -> None:
+    api.side_effect = [(REPO, ""), ([ISSUE], ""), ([
+        dict(EVENT, created_at=ISSUE["created_at"]), {"event": "cross-referenced"},
+        dict(EVENT, commit_id=None),
+    ], "")]
+    result = sync_history(db, NAME)
+    assert result.saved == 1 and not result.fixes
 
 
-@pytest.mark.parametrize("patch", [
-    "", PATCH.replace("a/old.py", "a/../old.py"), PATCH.replace("+another\n", ""),
-    PATCH.replace("@@ -1,2", "@@ -0,2"),
-])
-def test_invalid_patch_is_not_partially_scored(patch: str) -> None:
-    with pytest.raises(ValueError):
-        parse_patch(patch)
+def test_reject_private_repo_and_invalid_commit(db: psycopg.Connection, api: Mock) -> None:
+    api.side_effect = [(dict(REPO, visibility="private"), "")]
+    with pytest.raises(GitHubError, match="public"):
+        sync_history(db, NAME)
+    api.side_effect = [(REPO, ""), ([ISSUE], ""), ([dict(EVENT, commit_id="../other")], "")]
+    with pytest.raises(GitHubError, match="commit"):
+        sync_history(db, NAME)
+    assert db.execute("SELECT count(*) FROM issues").fetchone() == (0,)
 
 
-def test_historical_cache_uses_exact_sha(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    api = Mock(side_effect=[({"id": 42, "visibility": "public"}, ""), ({"sha": SHA}, "")])
-    monkeypatch.setattr(GitHubClient, "_get", api)
-    archive = tmp_path / "42" / f"{SHA}.zip"
-    archive.parent.mkdir()
-    with ZipFile(archive, "w") as output:
-        output.writestr(f"repo-{SHA}/old.py", b"keep\r\nold\r\nthree\r\nfour")
-    snapshot = fetch_snapshot(ROW.repo, base_commit=SHA, root=tmp_path)
-    api.assert_called_with(f"/repos/demo/repo/commits/{SHA}")
-    assert snapshot.cached
-    case = Case(ROW, tuple(parse_patch(PATCH)))
-    assert verify(case, snapshot)[0]["old_lines_checked"] == 2
-    wrong = Case(ROW, tuple(parse_patch(PATCH.replace("-old\n", "-wrong\n"))))
-    with pytest.raises(ValueError, match="Old text mismatch"):
-        verify(wrong, snapshot)
-    with pytest.raises(ValueError, match="Wrong historical"):
-        verify(case, Snapshot(42, "b" * 40, archive, True))
-
-
-def test_no_fallback_to_head(monkeypatch: pytest.MonkeyPatch) -> None:
-    api = Mock(side_effect=[({"id": 42, "visibility": "public"}, ""), ({"sha": "b" * 40}, "")])
-    monkeypatch.setattr(GitHubClient, "_get", api)
-    with pytest.raises(GitHubError, match="full commit SHA"):
-        GitHubClient().snapshot_ref(ROW.repo, base_commit="HEAD")
-    api.assert_not_called()
-    with pytest.raises(GitHubError, match="different historical commit"):
-        GitHubClient().snapshot_ref(ROW.repo, base_commit=SHA)
-
-
-def test_frozen_order_and_patch_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The manifest defines positions even when the Parquet join returns a different order."""
-    other = Instance(ROW.repo, "demo__repo-2", "b" * 40)
-    split = Partition(42, [], [ROW, other], [], 0)
-    manifest = tmp_path / "split.json"
-    manifest.write_bytes(manifest_bytes(split))
-    source = tmp_path / "sample.parquet"
-    with duckdb.connect(":memory:") as db:
-        db.execute("""
-            CREATE TABLE sample(repo VARCHAR, instance_id VARCHAR, base_commit VARCHAR, patch VARCHAR)
-        """)
-        db.executemany("INSERT INTO sample VALUES (?, ?, ?, ?)", [
-            (other.repo, other.instance_id, other.base_commit, ""),
-            (ROW.repo, ROW.instance_id, ROW.base_commit, PATCH),
-        ])
-        db.table("sample").write_parquet(str(source))
-    monkeypatch.setattr(history, "MANIFEST", manifest)
-    monkeypatch.setattr(history, "build_split", lambda: split)
-    monkeypatch.setattr(history, "acquire", lambda dataset: (source, True))
-    first, second = history.load_cases()
-    assert first.instance == ROW and first.targets[0].path == "old.py"
-    assert second.instance == other and second.error == "Missing Git patch"
-    manifest.write_bytes(b"{}")
-    with pytest.raises(ValueError, match="frozen split differs"):
-        history.load_cases()
+def test_changed_revision_invalidates_cache_and_removes_old_link(
+    db: psycopg.Connection, api: Mock,
+) -> None:
+    api.side_effect = [(REPO, ""), ([ISSUE], ""), ([EVENT], ""), ([PULL], "")]
+    sync_history(db, NAME)
+    changed = dict(ISSUE, updated_at="2026-01-05T00:00:00Z")
+    foreign = dict(EVENT, commit_url=f"https://api.github.com/repos/other/project/commits/{SHA}")
+    api.side_effect = [(REPO, ""), ([changed], ""), ([foreign], "")]
+    result = sync_history(db, NAME)
+    assert result.saved == 1 and not result.fixes
+    assert db.execute("SELECT count(*) FROM issue_pr_links").fetchone() == (0,)

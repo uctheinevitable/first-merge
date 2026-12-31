@@ -49,6 +49,20 @@ unavailable the brief identifies the BM25 fallback. Documentation uses its
 own BM25 results. The shown code files come from the best chunk per path in
 the first 50 candidates. An excerpt can start or end partway through a line.
 
+## Closed issue history
+
+After migration 005, run `python -m backend.ingest.history OWNER/REPO --limit 20`.
+The CLI checks recently updated closed issues, excluding PRs. A larger limit
+expands the same window up to 100 issues. This is a sample of recent activity.
+An unchanged issue revision reuses its completed lookup for 24 hours. Rerun
+after a rate limit to resume. Each completed issue commits independently.
+
+Keep the board's refresh timestamp separate. For historical fixes require
+a closed issue with a completed check, a link marked `closes_issue`, and a
+merged PR from the same repository with the same closing and merge SHA.
+A missing link means no verified match in the imported evidence. A reopened
+issue loses its previous closure metadata and verified closing links.
+
 ## Evaluation storage
 
 Migration 003 stores one run per method and sample. Record the dataset revision,

@@ -470,3 +470,10 @@ Use the existing archive reader with a dedicated file selector. This keeps rules
 independent of search rank and avoids reindexing. Missing archives produce a
 warning. When the project lacks a guide, check the owner's public .github
 repository and cite its own commit. Keep all guidance as display-only text.
+
+## Step 10.4 — Match fixes by the closing commit
+
+Use the GitHub closing event at the current closure time and require the same
+repository and merged PR SHA. This prioritizes precision and misses manually
+closed fixes or missing events. Cache checks by issue revision for 24 hours.
+Commit each completed issue independently so rate limits preserve progress.
