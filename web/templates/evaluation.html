@@ -50,6 +50,7 @@
 {% else %}
   {% set m = result.scored_metrics %}
   {% set c = result.coverage %}
+  {% include 'pilot_results.html' %}
   {% include 'comparisons.html' %}
   {% include 'ranking_report.html' %}
   <section class="card stack">

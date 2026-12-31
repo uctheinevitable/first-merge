@@ -37,8 +37,26 @@ Its Acc@5 lead over dense was uncertain. The paired 95% interval ranged
 from −2.02 to +12.12 percentage points. Timings exclude index construction.
 See [evaluation](docs/evaluation.md) for the protocol and saved comparisons.
 
-## Experimental reranking
+## Reranker fine-tuning
 
-The [BGE reranker pilot](docs/evaluation.md#pretrained-reranker-pilot) scores
-issue and code pairs locally using sample data. Live briefs and the validation
-results above still use the original retrieval rankings.
+**Live briefs keep hybrid search.** On the same 99 validation issues, hybrid
+placed every repair file in the top five for 60 issues. Fine-tuned BGE did
+so for 54 and pretrained BGE for 46. Both models reranked the same shortlist
+of up to 50 chunks. Candidate Recall@50 stayed at 87.51%.
+
+| Run 8 candidate replay | Acc@5 | Recall@5 | MRR | Median latency |
+|---|---:|---:|---:|---:|
+| Hybrid | 60.61% | 69.51% | 0.6416 | 39.06 ms |
+| Hybrid + pretrained BGE | 46.46% | 55.75% | 0.4749 | 483.23 ms |
+| Hybrid + tuned BGE | 54.55% | 65.21% | 0.6005 | 484.94 ms |
+
+Run 8 measured search separately from the retrieval experiment above.
+The BGE estimates add fresh reranking time to each saved search time.
+The tuned model gained seven issues over hybrid and lost thirteen. Its
+paired 95% interval for the Acc@5 change spanned −15.15 to +2.02 percentage
+points. These validation results also informed checkpoint selection.
+
+See [local training](docs/training.md#train-and-review-the-full-pilot) and
+[paired evaluation](docs/evaluation.md#paired-pilot-checkpoint-comparison)
+for the protocol. The Evaluation screen reads local exports. Model weights,
+training records and MLflow history stay on the laptop.

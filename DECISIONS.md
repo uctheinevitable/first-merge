@@ -439,3 +439,13 @@ fell from 1.8092 to 0.9354 in epoch 2 while MRR declined from 0.600490 to
 0.565023 across 99 issues. Retain hybrid search for live briefs. Re-score
 pretrained BGE with the same FP32 storage and BF16 autocast policy as
 the tuned pass to isolate the effect of training on Run 8 candidates.
+
+## Step 9.10 — Keep hybrid search in live briefs
+
+On 99 paired validation issues, tuned BGE gained 14 full-coverage results
+over pretrained BGE and lost six. Against hybrid it gained seven and lost
+13. Its Acc@5, Recall@5 and MRR estimates were all lower than hybrid, though
+each paired interval included zero. Estimated median latency rose from
+39.06 to 484.94 ms. The additional latency has no demonstrated quality
+benefit over hybrid. Keep update 260 for experiments and retain the existing
+hybrid order and confidence rule. Reserve Loc-Bench for independent reporting.

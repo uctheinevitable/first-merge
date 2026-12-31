@@ -612,6 +612,63 @@ def test_evaluation_ranking_reports(evaluation_db: psycopg.Connection, tmp_path:
         assert "Ranking and confidence" not in page and "BM25 baseline" in page
 
 
+def test_evaluation_pilot_replay(
+    evaluation_db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sample data. Exercise the actual report format with a different BM25 filter."""
+    from hashlib import sha256
+    import json
+    from backend.retrieve.reranker import ScoredPair
+    from database.queries.evaluation import Prediction, finish_run, save_result
+    from ml.data.split import Instance
+    from ml.eval.chunking import Evidence
+    from ml.eval.metrics import IssueScore
+    from ml.eval.pilot_analysis import Replay, analyze
+    from ml.train.validation_cache import Shortlist, ValidationIssue
+
+    monkeypatch.setattr(evaluation, "CACHE", tmp_path / "datasets")
+    key = "demo__one-1"
+    row = Instance("demo/one", key, "a" * 40)
+    paths = ("a.py", "b.py", "c.py", "d.py", "e.py", "target.py")
+    candidates = tuple(Prediction(UUID(int=i), p, 1, 2, 1 / i) for i, p in enumerate(paths, 1))
+    run = evaluation_run(evaluation_db, count=1)
+    save_result(evaluation_db, run, row, targets=("target.py",), candidates=candidates,
+                final=candidates, latency_ms=10.0)
+    finish_run(evaluation_db, run)
+    assert "Fine-tuning results unavailable" in fetch("/evaluation")
+
+    training = tmp_path / "training"
+    manifest = training / "validation-run-8-v1" / "manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps(dict(run=8, split_sha256="b" * 64, entries=[[key, "c" * 64]])),
+                        encoding="utf-8")
+    identity = dict(mode="pilot", validation=sha256(manifest.read_bytes()).hexdigest(), bf16=True)
+    best = dict(step=260, issues=1, mrr=1.0)
+    progress = training / "runs" / "pilot" / "progress.json"
+    progress.parent.mkdir(parents=True)
+    progress.write_text(json.dumps(dict(identity=identity, best=best)), encoding="utf-8")
+    issue = ValidationIssue(Shortlist(row, "Sample data", ("target.py",), 10.0, candidates), paths)
+    evidence = Evidence(IssueScore(1, 0, 1, 6, 10.0), 1, None, 6, 0, 0)
+    base = Replay(tuple(ScoredPair(i, -i, 0, 0) for i in range(1, 7)), 5.0)
+    tuned = Replay((ScoredPair(6, 1, 0, 0), *base.pairs[:5]), 6.0)
+    data = analyze((issue,), {key: evidence}, {key: base}, {key: tuned})
+    data.update(run=8, paired=1, candidates=6, excluded={}, training=identity, best=best,
+                replay={"bf16_autocast": True})
+    path = tmp_path / "pilot-comparison.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    page = fetch("/evaluation?outcome=complete")
+    for text in ('id="pilot-results"', 'data-label="Tuned BGE">100.00%', "Update 260",
+                 "1 gained full coverage", "16.00 ms", "No issues match this filter"):
+        assert text in page
+
+    for change in ({"issues": {}}, {"excluded": {key: "no_target"}}, {"run": 9},
+                   {"training": identity | {"validation": "different"}},
+                   {"best": best | {"step": 520}}, {"metrics": {}}):
+        path.write_text(json.dumps(data | change), encoding="utf-8")
+        page = fetch("/evaluation")
+        assert 'id="pilot-results"' not in page and "BM25 baseline" in page
+
+
 def test_evaluation_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(evaluation, "dashboard", Mock(side_effect=psycopg.OperationalError("private")))
     page = fetch("/evaluation", status=503)

@@ -6,6 +6,7 @@ import json
 import psycopg
 
 from backend.api.comparisons import METRICS, comparisons
+from backend.api.pilot_results import pilot_results
 from backend.api.ranking_reports import ranking_report
 from database.connection import connect
 from ml.data.benchmarks import CACHE, DATASETS
@@ -101,6 +102,8 @@ def dashboard(outcome: str, page: int) -> dict[str, object]:
     digest = str(data["manifest_sha256"])
     instances = {i.instance for i in items}
     return {
+        "pilot": pilot_results(REPORTS, CACHE.parent / "training", digest,
+                               {i.instance: i.targets for i in items}),
         "tables": comparisons(REPORTS, digest, instances),
         "ranking": ranking_report(REPORTS, digest, instances),
         "comparison_metrics": METRICS,

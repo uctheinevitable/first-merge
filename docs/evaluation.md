@@ -387,6 +387,30 @@ remain visible. This same subset was used to select the cutoff.
 
 ### Evaluation screen
 
+The **Fine-tuning results** card compares the three Run 8 candidate orders.
+It reads the paired pilot export, the validation manifest and the pilot
+progress report. It checks split and issue identities, candidate permutations,
+file scores, aggregate metrics and coverage transitions without opening model
+weights. If these files are missing or inconsistent, earlier tables remain
+available. Check the saved pilot before regenerating the comparison.
+
+For the selected update 260, tuned BGE improved Recall@5 over the matched
+pretrained replay by 9.46 percentage points (paired 95% interval +1.17 to
++17.51) and MRR by 0.1256 (+0.0560 to +0.1947). The Acc@5 change was +8.08
+points (−1.01 to +17.17). Against hybrid, the intervals for all three
+quality differences included zero. The estimated median latency increase
+was 445.88 ms (+438.05 to +462.51 ms).
+
+Of the 45 tuned misses, 19 lacked a target in the shortlist, 34 had a
+target below fifth place and eight had both problems. Six repairs required
+more than five files. The earlier **Ranking and confidence** card retains
+its original BGE scores and timings from Step 7. It used a different
+precision policy. Use the matched replay for the effect of training.
+
+Check the expanded intervals and stacked method labels at 360 px in both
+themes. Switching the BM25 issue filter must leave all 99 paired issues
+in the comparison.
+
 The retrieval, chunking and embedding tables read local JSON exports from
 `caches/benchmarks/evaluation/`. The latest complete Jina retrieval comparison
 matching the baseline manifest anchors the other two tables. They must share

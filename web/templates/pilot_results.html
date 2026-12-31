@@ -1,0 +1,56 @@
+{# This paired replay uses different precision from the historical BGE experiment. #}
+{% if pilot %}
+<section class="card stack" aria-labelledby="pilot-results">
+  <div class="between">
+    <h2 id="pilot-results">Fine-tuning results</h2>
+    <span class="meta">Run 8 · {{ pilot.paired }} paired issues · Update {{ pilot.step }}</span>
+  </div>
+  <p><strong>Live briefs use hybrid search.</strong> Hybrid placed every repair file in the
+    top five for {{ pilot.covered.hybrid }} of {{ pilot.paired }} issues. Tuned BGE did so
+    for {{ pilot.covered.tuned }}, and pretrained BGE for {{ pilot.covered.pretrained }}.</p>
+  <table class="metrics" aria-labelledby="pilot-results">
+    <thead><tr>
+      <th scope="col">Metric</th>
+      {% for label, scores in pilot.columns %}<th scope="col">{{ label }}</th>{% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for key, name, kind in comparison_metrics[:6] %}
+      <tr><th scope="row">{{ name }}</th>
+      {% for label, scores in pilot.columns %}
+        <td data-label="{{ label }}">{{ value(scores[key], kind) }}</td>
+      {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p>Both BGE models reranked the same candidates with matching precision.
+    Their latency estimates add measured reranking time to saved hybrid search time.</p>
+  <details>
+    <summary>Where fine-tuning helped and hurt</summary>
+    <p>Gains and losses count issues with all repair files in the top five.
+      Each paired 95% interval measures tuned BGE minus the named baseline.</p>
+    {% for change in pilot.changes %}
+      <h3>Compared with {{ change.baseline }}</h3>
+      <p>{{ change.gained }} gained full coverage and {{ change.lost }} lost it.</p>
+      <ul>
+      {% for key, label, kind in comparison_metrics[:3] %}
+        {% set low, high = change.intervals[key] %}
+        <li>{{ label }} · {% if kind == 'rank' %}{{ '%+.4f'|format(low) }} to {{ '%+.4f'|format(high) }}
+          {% else %}{{ '%+.2f'|format(low * 100) }} to {{ '%+.2f'|format(high * 100) }} percentage points{% endif %}</li>
+      {% endfor %}
+      </ul>
+    {% endfor %}
+    <p>For {{ pilot.missing }} issues, the shortlist lacked a repair file.
+      Tuned BGE ranked a repair file below fifth place for {{ pilot.below }} issues.
+      These groups overlap.</p>
+    <p>Intervals spanning zero leave the direction of change uncertain.
+      We selected the checkpoint on these same validation issues. Results may differ on new repositories.</p>
+  </details>
+</section>
+{% else %}
+<details class="card">
+  <summary>Fine-tuning results unavailable</summary>
+  <p>Check the saved pilot and validation split. After training, run
+    <code>python -m ml.eval.pilot_comparison</code> and refresh this page.</p>
+</details>
+{% endif %}
