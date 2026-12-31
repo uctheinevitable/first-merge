@@ -2,6 +2,9 @@
 
 FirstMerge helps contributors find code related to a GitHub issue and prepare a tested pull request locally.
 
+[What's new in v1.1](CHANGELOG.md) covers local reranker training and the
+decision to keep hybrid search in live briefs.
+
 ## Issue search
 
 Live briefs combine BM25 keyword matches and Jina semantic matches with
