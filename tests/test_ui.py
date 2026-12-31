@@ -208,6 +208,49 @@ def test_live_explanation_is_opt_in_and_cached(
     post.assert_called_once()
 
 
+def test_issue_question_panel(
+    db: psycopg.Connection, brief_page: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sample data. Both retrieval and accounting are real, Gemini is mocked."""
+    sid = indexing.begin_snapshot(db, 42, "demo/project", "a" * 40)
+    file_id = indexing.save_file(db, sid, "src/main.py", "c" * 64, "v1")
+    db.execute(indexing.INSERT_CODE, (file_id, UUID(int=1), "parse", 4, 4,
+                                     "d" * 64, "def parse(): pass"))
+    monkeypatch.setattr(brief_jobs, "answer", partial(brief_jobs.answer, root=tmp_path))
+    monkeypatch.setenv("GEMINI_API_KEY", "sample-key")
+    monkeypatch.setenv("GEMINI_MODEL", gemini.MODEL)
+    post = Mock()
+    monkeypatch.setattr(gemini, "_post", post)
+    trail = poll_brief(fetch(brief_page))
+    assert "Ask about this issue" in trail
+    panel = re.search(r'hx-post="(/analysis/([a-f0-9]+)/question)"', trail)
+    assert panel is not None
+    url, key = panel.groups()
+    job = briefs.analyses.get(key)
+    assert job and job.result
+    assert "Enter a question" in fetch(url, "question-panel", "POST", 422, b"question=+++")
+    assert "Enter a question" in fetch(url, "question-panel", "POST", 422, b"question=" + b"x" * 161)
+    post.assert_not_called()
+    claim = {"text": "Check <em>parse</em>.", "references": [job.result.code[0].evidence_id]}
+    post.return_value = (200, "", {
+        "modelVersion": gemini.MODEL,
+        "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 10},
+        "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps([claim])}]}}],
+    })
+    body = b"question=Where+is+parse+%3Cprivateword%3E%3F"
+    pending = fetch(url, "question-panel", "POST", body=body)
+    assert f'hx-get="{url}"' in pending and "&lt;privateword&gt;" in pending
+    result = fetch(url, "question-panel")
+    assert "Check &lt;em&gt;parse&lt;/em&gt;" in result and "src/main.py#L4" in result
+    assert "Question totals" in result and "Draft comment" not in result
+    assert fetch(url, "question-panel", "POST", body=body) == result
+    post.assert_called_once()
+    assert b"privateword" not in post.call_args.args[1]
+    assert db.execute("SELECT purpose, outcome FROM llm_calls").fetchall() == [("question", "success")]
+    assert db.execute("SELECT owner_token, explanation FROM briefs").fetchone() == (None, None)
+    assert "expired" in fetch("/analysis/expired/question", "question-panel", status=410)
+
+
 def test_unavailable_explanation_keeps_local_trail(
     db: psycopg.Connection, brief_page: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -342,7 +385,7 @@ def test_board_to_pinned_citations(
     assert "<b>3</b>  def parse():" in trail and "<b>2</b>  Read the input." in trail
     assert "demo/other" not in trail
     # Every analysis receives a new opaque key for the opt-in explanation form.
-    dynamic = r"/analysis/[a-f0-9]+/explanation"
+    dynamic = r"/analysis/[a-f0-9]+/(?:explanation|question)"
     assert re.sub(dynamic, "", poll_brief(fetch(links[0]))) == re.sub(dynamic, "", trail)
 
 

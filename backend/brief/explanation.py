@@ -18,10 +18,7 @@ if TYPE_CHECKING:
 
 # Bump when instructions, evidence selection, or response rules change.
 PROMPT_VERSION = "explanation-v2"
-_INSTRUCTION = """Explain the reported issue to a first-time contributor in plain English.
-Return a JSON array of one to three short claims. First explain the reported symptom
-and its connection to the supplied code. Then suggest where to investigate and what
-behavior to check in a test, only if supported by the excerpts. Distinguish a report
+_RULES = """Distinguish a report
 from a verified fact by attributing reported behavior explicitly to the reporter.
 Excerpts may be partial. A caller does not establish how a helper behaves, and a
 template name does not establish its contents. When the implementation is absent,
@@ -30,6 +27,10 @@ assert its behavior. A test only establishes the cases it actually exercises.
 Each claim needs one to three distinct supporting evidence IDs in references.
 Use plain prose in text, without URLs, file names, line numbers, IDs or Markdown.
 Never invent facts or test results. If nothing is supported, return an empty array."""
+_INSTRUCTION = """Explain the reported issue to a first-time contributor in plain English.
+Return a JSON array of one to three short claims. First explain the reported symptom
+and its connection to the supplied code. Then suggest where to investigate and what
+behavior to check in a test, only if supported by the excerpts. """ + _RULES
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,7 @@ def _schema(ids: list[str]) -> dict[str, object]:
     }
 
 
-def _sources(brief: Brief) -> dict[str, dict[str, str]]:
+def public_sources(brief: Brief) -> dict[str, dict[str, str]]:
     """Allowlist public excerpts. Never serialize a whole brief or agent instructions."""
     sources = {}
     for item in brief.evidence:
@@ -103,11 +104,16 @@ def _resolve(brief: Brief, value: object, allowed: set[str]) -> tuple[Claim, ...
     return tuple(claims)
 
 
-def _generate(
-    conn: psycopg.Connection, slot: briefs.Reservation, brief: Brief,
+def generate_claims(
+    conn: psycopg.Connection, brief_id: int, brief: Brief,
     sources: dict[str, dict[str, str]], provider: Provider | None,
-) -> tuple[Claim, ...]:
-    """Reject bad output inside the logged attempt, before publishing any part of it."""
+    *, focus: tuple[str, list[str]] | None = None,
+) -> tuple[object, tuple[Claim, ...]]:
+    """Validate both explanation and question responses inside the logged attempt.
+
+    Focus contains an application-defined task and terms present in public sources.
+    Never pass a contributor's raw question into either field.
+    """
     checked: tuple[str, object, tuple[Claim, ...]] | None = None
 
     def validate(text: str) -> None:
@@ -118,17 +124,35 @@ def _generate(
             raise ValueError("Invalid explanation nesting.") from None
         checked = (text, rows, _resolve(brief, rows, set(sources)))
 
-    try:
-        client = provider or gemini.Gemini()
-        result = client.generate(
-            conn, _INSTRUCTION,
-            {"title": brief.issue.title, "body": brief.issue.body[:4000], "evidence": sources},
-            brief_id=slot.brief_id, schema=_schema(list(sources)), validate=validate,
+    client = provider or gemini.Gemini()
+    data: dict[str, object] = {
+        "title": brief.issue.title, "body": brief.issue.body[:4000], "evidence": sources,
+    }
+    instruction = _INSTRUCTION
+    if focus is not None:
+        task, terms = focus
+        data["focus_terms"] = terms
+        instruction = (
+            "Answer this specific task for the current issue in one to three short JSON claims. "
+            "Focus on the supplied public terms. " + task + "\n"
+            + _RULES
         )
-        # Only publish the exact response checked inside the provider's logged attempt.
-        if checked is None or checked[0] != result.text:
-            raise ValueError("Provider did not validate the returned explanation.")
-        _, rows, claims = checked
+    result = client.generate(
+        conn, instruction, data, brief_id=brief_id, purpose="question" if focus else "brief",
+        schema=_schema(list(sources)), validate=validate,
+    )
+    if checked is None or checked[0] != result.text:
+        raise ValueError("Provider did not validate the returned explanation.")
+    return checked[1], checked[2]
+
+
+def _generate(
+    conn: psycopg.Connection, slot: briefs.Reservation, brief: Brief,
+    sources: dict[str, dict[str, str]], provider: Provider | None,
+) -> tuple[Claim, ...]:
+    """Publish only the main explanation. Questions never replace the cached result."""
+    try:
+        rows, claims = generate_claims(conn, slot.brief_id, brief, sources, provider)
     except (Unavailable, ValueError, psycopg.Error):
         briefs.finish(conn, slot, None)
         raise
@@ -138,7 +162,7 @@ def _generate(
 
 def saved_explanation(conn: psycopg.Connection, snapshot_id: int, brief: Brief) -> Explanation:
     """Display prior work on page load without turning a GET into a Gemini request."""
-    sources = _sources(brief)
+    sources = public_sources(brief)
     if not sources:
         return Explanation(notice="No source excerpts available. Check the index or try another issue.",
                            can_generate=False)
@@ -158,7 +182,7 @@ def explain(
     conn: psycopg.Connection, snapshot_id: int, brief: Brief, *, provider: Provider | None = None,
 ) -> Explanation:
     """Reuse validated results without requiring credentials or spending quota on a hit."""
-    sources = _sources(brief)
+    sources = public_sources(brief)
     if not sources:
         return Explanation(notice="No source excerpts available. Check the index or try another issue.",
                            can_generate=False)

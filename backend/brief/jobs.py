@@ -9,6 +9,7 @@ import psycopg
 
 from backend.brief.explanation import Explanation, explain, saved_explanation
 from backend.brief.first import Brief, build_brief
+from backend.brief.questions import Answer, answer
 from database.connection import connect
 from database.queries.briefs import in_progress
 
@@ -24,6 +25,8 @@ class Analysis:
     explanation: Explanation = Explanation()
     explaining: bool = False
     active: bool = False
+    answer: Answer | None = None
+    asking: bool = False
 
 
 class Analyses:
@@ -39,7 +42,8 @@ class Analyses:
                 return None
             # Keep recent results available to tabs that have not polled yet.
             if len(self._jobs) >= 4:
-                oldest = next((key for key, job in self._jobs.items() if not job.explaining), None)
+                oldest = next((key for key, job in self._jobs.items()
+                               if not job.explaining and not job.asking), None)
                 if oldest is None:
                     return None
                 del self._jobs[oldest]
@@ -75,7 +79,33 @@ class Analyses:
         except Exception as exc:
             logging.error("Explanation failed (%s)", type(exc).__name__)
             result = Explanation(notice="Explanation unavailable. Check your connection and retry.")
-        self._save(replace(job, explaining=False, explanation=result))
+        # Both panels can finish in either order. Merge into the newest state.
+        with self._lock:
+            self._jobs[job.key] = replace(self._jobs[job.key], explaining=False, explanation=result)
+
+    def start_question(self, key: str, question: str) -> Analysis | None:
+        """Keep one pending question per tab. Repeated submissions share its answer."""
+        with self._lock:
+            job = self._jobs.get(key)
+            if not job or not job.result or job.asking:
+                return None
+            if job.answer and job.answer.claims and job.answer.question == question:
+                return None
+            pending = replace(job, asking=True, answer=Answer(question))
+            self._jobs[key] = pending
+            return pending
+
+    def run_question(self, job: Analysis) -> None:
+        """Keep a question failure local to the side panel."""
+        assert job.result and job.answer
+        try:
+            with connect() as conn:
+                result = answer(conn, job.snapshot_id, job.result, job.answer.question)
+        except Exception as exc:
+            logging.error("Question failed (%s)", type(exc).__name__)
+            result = Answer(job.answer.question, notice="Question unavailable. Check the index and retry.")
+        with self._lock:
+            self._jobs[job.key] = replace(self._jobs[job.key], asking=False, answer=result)
 
     def run(self, job: Analysis) -> None:
         def progress(stage: str) -> None:

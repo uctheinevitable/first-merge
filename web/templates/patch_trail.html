@@ -1,25 +1,16 @@
 <div class="stack patch-trail">
   {% include 'contribution_rules.html' %}
   <div class="split">
-    {% include 'explanation.html' %}
-    <aside class="card stack" aria-labelledby="draft-heading">
-      <h2 id="draft-heading">Draft comment</h2>
-      {% if job.active %}
-      <p class="warning">Someone is already working on this. Check the assignment and open PRs first.</p>
-      {% endif %}
-      <label class="stack tight">Message for the maintainer
-        <textarea readonly rows="6">{% if job.active %}Hi! I saw activity on #{{ brief.issue.number }}. Would help with reproduction or regression tests be useful?{% else %}Hi! May I work on #{{ brief.issue.number }}? I’d like to reproduce the reported behavior first{% if brief.tests %} and check the existing tests{% endif %}. Is there anything I should know before starting?{% endif %}</textarea>
-      </label>
-      <small>Check who’s working on the issue and review the contribution rules before copying this to GitHub. FirstMerge never posts it.</small>
-    </aside>
-  </div>
+  <div class="stack">
+  {% include 'explanation.html' %}
   <section class="card stack">
     <div class="between">
       <h2>Patch trail</h2>
       <div class="meta"><a href="#code">Code ({{ brief.code|length }})</a>
         <a href="#tests">Suggested tests ({{ brief.tests|length }})</a>
         <a href="#similar">Similar issues ({{ brief.similar.matches|length }})</a>
-        <a href="#docs">Documentation ({{ brief.docs|length }})</a></div>
+        <a href="#docs">Documentation ({{ brief.docs|length }})</a>
+        <a href="#question-panel">Ask a question</a></div>
     </div>
     <p role="status">{% if brief.method == 'Hybrid' %}Hybrid search combines keyword and semantic matches for code.{% else %}BM25 keyword search ranked the code.{% endif %}
       Documentation is ranked separately by keyword.</p>
@@ -30,6 +21,21 @@
     <details><summary>Issue description</summary><p class="issue-body">{{ brief.issue.body }}</p></details>
     {% endif %}
   </section>
+  </div>
+  <aside class="stack" aria-label="Issue tools">
+    {% include 'question.html' %}
+    <section class="card stack" aria-labelledby="draft-heading">
+      <h2 id="draft-heading">Draft comment</h2>
+      {% if job.active %}
+      <p class="warning">Someone is already working on this. Check the assignment and open PRs first.</p>
+      {% endif %}
+      <label class="stack tight">Message for the maintainer
+        <textarea readonly rows="6">{% if job.active %}Hi! I saw activity on #{{ brief.issue.number }}. Would help with reproduction or regression tests be useful?{% else %}Hi! May I work on #{{ brief.issue.number }}? I’d like to reproduce the reported behavior first{% if brief.tests %} and check the existing tests{% endif %}. Is there anything I should know before starting?{% endif %}</textarea>
+      </label>
+      <small>Check who’s working on the issue and review the contribution rules before copying this to GitHub. FirstMerge never posts it.</small>
+    </section>
+  </aside>
+  </div>
   {% for key, heading, hits in [('code', 'Code and tests', brief.code), ('tests', 'How to reproduce', brief.tests), ('docs', 'Documentation', brief.docs)] %}
   <section class="card stack" id="{{ key }}">
     <h2>{{ heading }}</h2>

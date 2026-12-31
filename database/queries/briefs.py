@@ -51,9 +51,9 @@ def in_progress(conn: psycopg.Connection, snapshot_id: int, number: int) -> bool
 
 def reserve(
     conn: psycopg.Connection, snapshot_id: int, issue: Issue, digest: str,
-    model: str, prompt_version: str,
+    model: str, prompt_version: str, *, claim_generation: bool = True,
 ) -> Reservation:
-    """Check current issue content and serialize contenders for the same cache key."""
+    """Check the current revision. Questions need an accounting ID but never own generation."""
     with conn.transaction():
         row = conn.execute("""
             SELECT i.github_id FROM issues i
@@ -79,7 +79,7 @@ def reserve(
         """, key).fetchone()
         assert current is not None
         brief_id, explanation, busy = current
-        if explanation is not None or busy:
+        if not claim_generation or explanation is not None or busy:
             return Reservation(brief_id, digest, None, explanation)
         token = uuid4()
         conn.execute("""

@@ -1,6 +1,7 @@
 """Real issue briefs. Sample routes remain available in the style guide."""
 
 import re
+from urllib.parse import parse_qs
 
 import psycopg
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
@@ -8,6 +9,7 @@ from fastapi.responses import HTMLResponse
 
 from backend.api.pages import render
 from backend.brief.jobs import Analyses
+from backend.brief.questions import validate_question
 from database.connection import connect
 from database.queries.retrieval import latest_snapshot
 
@@ -71,5 +73,32 @@ def explanation_panel(request: Request, key: str, tasks: BackgroundTasks) -> HTM
     response = render(request, "explanation", job=job)
     if not job or not job.result:
         response.status_code = 410
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.api_route("/analysis/{key}/question", methods=["GET", "POST"])
+async def question_panel(request: Request, key: str, tasks: BackgroundTasks) -> HTMLResponse:
+    """Keep user text out of URLs. A poll must never start a model call."""
+    job = analyses.get(key)
+    error = ""
+    if request.method == "POST" and job and job.result:
+        if (request.headers.get("HX-Request") != "true"
+                or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+            raise HTTPException(403, "Use the local issue panel.")
+        body = await request.body()
+        try:
+            fields = parse_qs(body.decode(), max_num_fields=2, errors="strict") if len(body) <= 2048 else {}
+            values = fields.get("question", [])
+            question = validate_question(values[0] if len(values) == 1 else "")
+        except ValueError:
+            error = "Enter a question of 1–160 characters on one line."
+        else:
+            pending = analyses.start_question(key, question)
+            if pending:
+                tasks.add_task(analyses.run_question, pending)
+            job = pending or analyses.get(key)
+    response = render(request, "question", job=job, error=error)
+    response.status_code = 410 if not job or not job.result else 422 if error else 200
     response.headers["Cache-Control"] = "no-store"
     return response

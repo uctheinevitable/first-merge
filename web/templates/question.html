@@ -1,0 +1,70 @@
+{# The form posts only to the local service. Keep answers separate from the patch trail. #}
+<section class="card stack" id="question-panel" aria-labelledby="question-heading"
+         {% if job and job.asking %}hx-get="/analysis/{{ job.key }}/question"
+         hx-trigger="load delay:1s" hx-swap="outerHTML" aria-busy="true"{% endif %}>
+  <h2 id="question-heading">Ask about this issue</h2>
+  {% if not job or not job.result %}
+  <p role="alert">Analysis expired. <a href="">Reload the brief</a> before asking again.</p>
+  {% elif job.asking %}
+  <p>{{ job.answer.question }}</p>
+  <p role="status">Checking the pinned source and preparing an answer…</p>
+  <progress aria-label="Preparing answer"></progress>
+  <small>If progress stops, <a href="">reload the brief</a>.</small>
+  {% else %}
+  {% set answer = job.answer %}
+  <form method="post" action="/analysis/{{ job.key }}/question" class="stack tight"
+        hx-post="/analysis/{{ job.key }}/question" hx-target="#question-panel"
+        hx-swap="outerHTML" hx-disabled-elt="find button">
+    <label class="stack tight">Question
+      <input type="text" name="question" required maxlength="160" autocomplete="off"
+             placeholder="Which test should I run?"
+             value="{{ answer.question if answer and answer.notice else '' }}">
+    </label>
+    {% if error %}<p role="alert" class="warning">{{ error }}</p>{% endif %}
+    <small>Your question stays local. Gemini may receive public excerpts and matching terms. Google may use free-tier prompts to improve its products.</small>
+    <button>Ask</button>
+    <small class="pending" role="status">Submitting question…</small>
+  </form>
+  {% if answer %}
+    <div class="stack tight" aria-live="polite">
+      <h3>{{ answer.question }}</h3>
+      {% if answer.notice %}<p class="warning">{{ answer.notice }}</p>{% endif %}
+      {% for claim in answer.claims %}
+        <p>{{ claim.text }}</p>
+        {% for source in claim.sources %}
+          {% set loc = source.match.location %}
+          <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer"><code>{{ loc.path }} · L{{ loc.start_line }}{% if loc.end_line != loc.start_line %}–{{ loc.end_line }}{% endif %}</code> ↗</a>
+        {% endfor %}
+      {% endfor %}
+      {% if answer.claims %}
+        <small>Gemini answer · Verify the linked lines.</small>
+      {% elif answer.sources %}
+        <h3>Local matches</h3>
+        {% for source in answer.sources %}
+        <details>
+          <summary>{{ source.match.location.path }} · L{{ source.preview_start }}</summary>
+          <pre><code>{{ source.preview|join('\n') }}</code></pre>
+          <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">Open pinned source ↗</a>
+        </details>
+        {% endfor %}
+      {% endif %}
+    </div>
+    {% if answer.usage and answer.usage.attempts %}
+      {% set usage = answer.usage %}
+      <details class="model-usage">
+        <summary>Question totals for this brief</summary>
+        <dl>
+          {% for name, value in [('Attempts', usage.attempts), ('Input tokens', usage.input_tokens),
+                                 ('Output tokens', usage.output_tokens), ('Time (ms)', usage.latency_ms)] %}
+          <div><dt>{{ name }}</dt><dd>{{ value if value is not none else 'Unknown' }}</dd></div>
+          {% endfor %}
+        </dl>
+        <small>Free tier · estimate at list price
+          {% if usage.estimated_cost is not none %}{{ usage.currency }} {{ '{:f}'.format(usage.estimated_cost) }}
+          {% else %}unknown{% endif %}
+        </small>
+      </details>
+    {% endif %}
+  {% endif %}
+  {% endif %}
+</section>

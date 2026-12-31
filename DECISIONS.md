@@ -515,3 +515,10 @@ explanation without replacing the checklist. Click #3915 showed that a call
 site can be mistaken for evidence of a helper's implementation. Prompt v2
 separates reported behavior from visible code. Show a matching v1 result with
 an earlier-version warning until the contributor chooses to update it.
+
+## Step 10.10 — Keep typed questions local
+
+Map each question to a fixed task and search the pinned snapshot locally.
+Only public excerpts, issue text and matching public terms go to Gemini.
+This limits nuanced follow-ups but keeps private question text out of provider
+requests and PostgreSQL. Count question attempts separately from explanations.

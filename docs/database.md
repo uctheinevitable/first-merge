@@ -126,6 +126,19 @@ no v2 explanation exists. Select **Update explanation** to request v2. The CLI
 flag `--explain` always requests the current version. Refreshing the page or
 polling the explanation panel never starts a generation.
 
+## Issue questions
+
+The side panel searches the selected snapshot with BM25. Question text stays
+in the local analysis job. The provider receives a fixed task, terms from public
+sources, issue text and selected excerpts. This limits the precision of nuanced
+questions. Name a symbol or test to narrow the search. Without Gemini, inspect
+the local matches. The panel remembers only its last question and answer.
+
+Question attempts use `llm_calls.purpose = 'question'`. The displayed totals
+cover all question attempts for the current brief version. A question can
+create the accounting identity in `briefs` before any explanation exists.
+It never reserves generation or changes the cached explanation.
+
 ## Evaluation storage
 
 Migration 003 stores one run per method and sample. Record the dataset revision,
