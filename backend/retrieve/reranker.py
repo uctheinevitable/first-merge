@@ -8,7 +8,7 @@ from typing import Self
 
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
-from transformers import PreTrainedModel, PreTrainedTokenizerBase
+from transformers import BatchEncoding, PreTrainedModel, PreTrainedTokenizerBase
 
 from backend.index.embeddings import WEIGHTS
 
@@ -16,6 +16,33 @@ from backend.index.embeddings import WEIGHTS
 MODEL = "BAAI/bge-reranker-base"
 REVISION = "2cfc18c9415c912f9d8155881c133215df768a70"
 MAX_TOKENS = 512
+TRUNCATION = "longest_first"
+
+
+def load_tokenizer(*, offline: bool = True) -> PreTrainedTokenizerBase:
+    """Training preparation needs the pinned tokenizer without classifier weights."""
+    tokenizer = AutoTokenizer.from_pretrained(
+        MODEL, revision=REVISION, cache_dir=WEIGHTS, local_files_only=offline,
+        trust_remote_code=False,
+    )
+    if not tokenizer.is_fast:
+        raise ValueError("A fast tokenizer is required to measure each side of the pair.")
+    return tokenizer
+
+
+def encode_pairs(
+    tokenizer: PreTrainedTokenizerBase, issue: str, passages: list[str], *, padded: bool,
+) -> BatchEncoding:
+    """Share the pair budget across training and inference, including separators."""
+    return tokenizer(
+        [issue] * len(passages), passages, padding=padded, truncation=TRUNCATION,
+        max_length=MAX_TOKENS, return_tensors="pt" if padded else None,
+    )
+
+
+def token_count(tokenizer: PreTrainedTokenizerBase, text: str) -> int:
+    """Unbounded lengths are for omission accounting only."""
+    return len(tokenizer(text, add_special_tokens=False, verbose=False)["input_ids"])
 
 
 @dataclass(frozen=True)
@@ -42,9 +69,7 @@ class Reranker:
         bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
         options = dict(revision=REVISION, cache_dir=WEIGHTS, local_files_only=offline,
                        trust_remote_code=False)
-        tokenizer = AutoTokenizer.from_pretrained(MODEL, **options)
-        if not tokenizer.is_fast:
-            raise ValueError("A fast tokenizer is required to measure each side of the pair.")
+        tokenizer = load_tokenizer(offline=offline)
         model = AutoModelForSequenceClassification.from_pretrained(
             MODEL, **options, use_safetensors=True, dtype=torch.bfloat16 if bf16 else torch.float32,
         )
@@ -60,18 +85,11 @@ class Reranker:
         if not passages:
             return []
 
-        def length(text: str) -> int:
-            # These unbounded IDs are for accounting only. Never send them to the model.
-            return len(self.tokenizer(text, add_special_tokens=False, verbose=False)["input_ids"])
-
-        issue_size = length(issue)
+        issue_size = token_count(self.tokenizer, issue)
         results: list[ScoredPair] = []
         for start in range(0, len(passages), batch_size):
             batch = list(passages[start:start + batch_size])
-            inputs = self.tokenizer(
-                [issue] * len(batch), batch, padding=True, truncation="longest_first",
-                max_length=MAX_TOKENS, return_tensors="pt",
-            )
+            inputs = encode_pairs(self.tokenizer, issue, batch, padded=True)
             logits = self.model(**inputs.to(self.model.device)).logits
             if logits.shape != (len(batch), 1):
                 raise ValueError("Expected one relevance logit per pair.")
@@ -82,7 +100,7 @@ class Reranker:
                 ids = inputs.sequence_ids(offset)
                 results.append(ScoredPair(
                     start + offset + 1, score, issue_size - ids.count(0),
-                    length(batch[offset]) - ids.count(1),
+                    token_count(self.tokenizer, batch[offset]) - ids.count(1),
                 ))
         return sorted(results, key=lambda pair: -pair.logit)
 
