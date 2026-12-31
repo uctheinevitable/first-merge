@@ -88,6 +88,22 @@ Append price changes as new rows. The standard rates come from
 Display the currency and label the result "estimate at list price". Missing
 usage or an unpriced response model leaves the total cost unknown.
 
+## Gemini provider check
+
+Use a [Google AI Studio key](https://aistudio.google.com/apikey) from a free-tier
+project with billing disabled. FirstMerge cannot determine billing status from a
+key. Keep `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-3.5-flash-lite` in the local
+`.env`. Free-tier prompts may be used for product improvement. Supply only public
+repository data and keep trusted application instructions separate.
+
+Run `python -m backend.brief.gemini` to check configuration offline. Add
+`--live` to send a fixed sample issue and log the attempts in `llm_calls`
+without creating a cached brief. The sample uses a null brief ID. Exclude
+unattached calls from per-brief averages. Use `python -m backend.brief.accounting`
+to inspect totals. The client makes at most three attempts, stops on a daily
+quota signal and returns control for delays longer than 60 seconds. Retry
+the same operation after the indicated wait or daily reset.
+
 ## Evaluation storage
 
 Migration 003 stores one run per method and sample. Record the dataset revision,

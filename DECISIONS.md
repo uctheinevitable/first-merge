@@ -493,3 +493,10 @@ and prompt version. A five-minute reservation limits duplicate generation
 without holding locks during HTTP. Store each attempt separately, including
 failures. Keep unknown usage null and compute list-price estimates with exact
 decimal arithmetic. Keep the live local brief independent of generation.
+
+## Step 10.7 — Use the Gemini REST endpoint behind a small provider interface
+
+Use standard-library HTTPS to avoid changing Anaconda base and to log each
+attempt explicitly. Limit requests to the reviewed Flash-Lite model. Keep the
+CLI offline unless the user requests the fixed sample. A key cannot establish
+free-tier status, so use a project with billing disabled.
