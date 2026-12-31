@@ -37,10 +37,10 @@ def frozen_queries() -> tuple[str, dict[str, str]]:
     }
 
 
-def replay(
+def hybrid_orders(
     conn: psycopg.Connection, run: int, digest: str, texts: dict[str, str],
-) -> dict[str, object]:
-    """Pair saved hybrid order with the same chunks after issue-only promotion."""
+) -> tuple[dict, dict[str, tuple], dict[str, Evidence], dict[str, list[Prediction]], dict[str, float]]:
+    """Share checked pre-BGE rankings and search times with validation cache builders."""
     config, state = checkpoint(conn, run)
     if state != "completed" or config["method"] != "hybrid_reranked":
         raise ValueError("Expected a completed hybrid reranking run")
@@ -73,6 +73,14 @@ def replay(
         expected[key] = count
     if orders.keys() != scored.keys() or any(len(orders[k]) != expected[k] for k in scored):
         raise ValueError("Candidate coverage differs from scored issues")
+    return settings, identities, scored, dict(orders), times
+
+
+def replay(
+    conn: psycopg.Connection, run: int, digest: str, texts: dict[str, str],
+) -> dict[str, object]:
+    """Pair saved hybrid order with the same chunks after issue-only promotion."""
+    settings, identities, scored, orders, times = hybrid_orders(conn, run, digest, texts)
 
     before: list[Evidence] = []
     after: list[Evidence] = []

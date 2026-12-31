@@ -395,3 +395,17 @@ Defer expansion to 3,000 positions. Size limits removed 26 of 29 spaCy
 snapshots and 22 of 30 TensorFlow Models snapshots. More draws under the
 same limits may preserve this bias. Verify the selection and evaluate the
 first fine-tuned model on the frozen validation sample before scaling.
+
+## Step 9.4 — Keep full groups without gradient checkpointing
+
+Two accumulated updates on eight 512-token pairs peaked at 4,141,875,200
+reserved bytes, below the 5.3 GB budget. Start with BF16 autocast, frozen
+word embeddings, fused AdamW and eight groups per update. Keep monitoring
+memory during training because a repeated group cannot measure an entire epoch.
+
+## Step 9.5 — Reuse Run 8 hybrid candidates
+
+Freeze the original pre-BGE order and recover the cited windows from local
+pre-fix ZIPs. This keeps candidate coverage fixed across checkpoints and
+avoids loading Jina weights during training. It measures reranking quality
+on that shortlist only. Use a separate timed run for end-to-end latency.
