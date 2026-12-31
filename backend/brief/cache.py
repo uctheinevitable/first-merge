@@ -2,11 +2,14 @@
 
 from hashlib import sha256
 import json
+from typing import TYPE_CHECKING
 
 import psycopg
 
-from backend.brief.first import Brief
 from database.queries import briefs
+
+if TYPE_CHECKING:
+    from backend.brief.first import Brief
 
 
 def fingerprint(brief: Brief) -> str:

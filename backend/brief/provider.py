@@ -38,7 +38,12 @@ class Provider(Protocol):
     def generate(
         self, conn: psycopg.Connection, instruction: str, public_data: dict[str, object], *,
         brief_id: int | None, purpose: Purpose = "brief",
+        schema: dict[str, object] | None = None,
         validate: Callable[[str], None] | None = None,
     ) -> Generation:
-        """Use trusted application instructions only. A validator rejects text with ValueError."""
+        """Request optional structured output and validate before recording success.
+
+        Only application code supplies instructions and schema. The validator
+        raises ValueError for an unusable response, including invalid citations.
+        """
         ...

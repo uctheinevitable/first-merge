@@ -111,13 +111,17 @@ class Gemini:
     def generate(
         self, conn: psycopg.Connection, instruction: str, public_data: dict[str, object], *,
         brief_id: int | None, purpose: accounting.Purpose = "brief",
+        schema: dict[str, object] | None = None,
         validate: Callable[[str], None] | None = None,
     ) -> Generation:
         """Log every attempt before retrying. Keep network waits outside SQL transactions."""
+        config: Payload = {"maxOutputTokens": 2048, "candidateCount": 1}
+        if schema is not None:
+            config.update(responseMimeType="application/json", responseJsonSchema=schema)
         body = json.dumps({
             "systemInstruction": {"parts": [{"text": _BOUNDARY + "\n" + instruction}]},
             "contents": [{"role": "user", "parts": [{"text": json.dumps(public_data)}]}],
-            "generationConfig": {"maxOutputTokens": 2048, "candidateCount": 1},
+            "generationConfig": config,
         }).encode()
         for attempt in range(3):
             call_id = accounting.begin(conn, self.model, brief_id=brief_id, purpose=purpose)

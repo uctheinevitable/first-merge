@@ -104,6 +104,22 @@ to inspect totals. The client makes at most three attempts, stops on a daily
 quota signal and returns control for delays longer than 60 seconds. Retry
 the same operation after the indicated wait or daily reset.
 
+## Cited explanations
+
+Run `python -m backend.brief.first SNAPSHOT_ID ISSUE_NUMBER --explain` for a
+public issue. Without the flag the CLI skips explanation generation. On a
+cache miss Gemini receives the issue title, the first 4,000 body characters
+and selected public excerpts with paths and evidence IDs. Long chunks use
+their keyword previews. Agent instruction files, the guidance section and
+similar discussions are excluded from the generation request.
+
+Each claim must cite one to three distinct IDs from this request. FirstMerge
+checks the references before logging success and again on cache reads. These
+checks establish where to look. Read the linked lines to verify the claim.
+If generation fails, inspect the local brief and retry after resolving the
+reported problem. Repeat an unchanged successful command to check the cache.
+The usage shown on a hit is the original generation history, including retries.
+
 ## Evaluation storage
 
 Migration 003 stores one run per method and sample. Record the dataset revision,

@@ -500,3 +500,10 @@ Use standard-library HTTPS to avoid changing Anaconda base and to log each
 attempt explicitly. Limit requests to the reviewed Flash-Lite model. Keep the
 CLI offline unless the user requests the fixed sample. A key cannot establish
 free-tier status, so use a project with billing disabled.
+
+## Step 10.8 — Request structured claims and resolve references locally
+
+Offer Gemini only IDs from the submitted public excerpts. Reject the whole
+answer if any claim fails validation, before the provider records success.
+Keep links under local control and show the original attempt totals on cache
+hits. Citation checks establish provenance. Contributors still verify meaning.

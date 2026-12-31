@@ -9,15 +9,18 @@ from pathlib import Path, PurePosixPath
 import psycopg
 
 from backend.brief.evidence import evidence_id, source_url
+from backend.brief.explanation import Explanation, explain
 from backend.brief.guidance import Guidance, contribution_rules
 from backend.brief.reproduction import reported_steps
 from backend.brief.search import search
+from backend.brief.similar import SimilarResults, related
 from backend.index.bm25 import ROOT
 from backend.index.pipeline import cached_source
 from backend.index.tokenizer import tokenize
 from backend.retrieve.bm25 import Match
 from backend.retrieve.fusion import DEPTH, RRF_K
 from database.connection import connect
+from database.queries.history import candidates
 from database.queries.retrieval import Issue
 
 
@@ -55,6 +58,7 @@ class Brief:
     tests: tuple[Citation, ...] = ()
     runner: Citation | None = None
     guidance: Guidance = Guidance()
+    similar: SimilarResults = SimilarResults()
 
     @property
     def evidence(self) -> tuple[Citation, ...]:
@@ -191,8 +195,11 @@ def build_brief(
         if (repository, snapshot.commit_sha) != (issue.repository, issue.commit_sha):
             raise ValueError("Repository changed during analysis. Retry the search.")
         guidance = contribution_rules(repository, snapshot)
+    if progress:
+        progress("Comparing locally cached closed issues")
+    similar = related(issue, candidates(conn, snapshot_id, issue.number))
     return Brief(issue, tuple(files.values()), docs, result.method, result.notice,
-                 result.omitted, tuple(tests), runner, guidance)
+                 result.omitted, tuple(tests), runner, guidance, similar)
 
 
 def _display(text: str) -> str:
@@ -222,15 +229,61 @@ def _show_guidance(guidance: Guidance) -> None:
     print("[ ] FirstMerge reminder: review the diff and record the tests you ran.")
 
 
+def _show_similar(brief: Brief) -> None:
+    """Treat linked discussions as historical context, never as source citations."""
+    result = brief.similar
+    repo = brief.issue.repository
+    print(f"\nSimilar closed issues | Searched: {result.searched}")
+    if not result.searched:
+        print(f"No checked history. Run python -m backend.ingest.history {repo} --limit 20")
+    elif not result.matches:
+        print("No close keyword matches. Try another issue or refresh the history.")
+    for item in result.matches:
+        print(f"#{item.number}  {_display(item.title)}")
+        print(f"https://github.com/{repo}/issues/{item.number}")
+        print("Shared terms:", _display(", ".join(item.terms)))
+        if not item.pulls:
+            print("No verified merged PR in the local history.")
+        for number, title in item.pulls:
+            print(f"Merged PR #{number}  {_display(title)}")
+            print(f"https://github.com/{repo}/pull/{number}")
+
+
+def _show_explanation(result: Explanation) -> None:
+    """Only local source records supply paths, line anchors and links."""
+    print("\nIssue in plain language")
+    if result.notice:
+        print(_display(result.notice), "Showing the local brief.")
+        return
+    print("Cache hit · No new model call" if result.cached else "Generated · Saved to cache")
+    for claim in result.claims:
+        print(_display(claim.text))
+        for source in claim.sources:
+            print(f"  [{source.evidence_id}] {source.url}")
+    usage = result.usage
+    if usage:
+        def show(value: object) -> str:
+            return "unknown" if value is None else str(value)
+
+        print(f"Generation history · Attempts: {usage.attempts} | Input: {show(usage.input_tokens)} "
+              f"| Output: {show(usage.output_tokens)} | Latency (ms): {show(usage.latency_ms)}")
+        cost = (f"{usage.currency} {usage.estimated_cost:f}"
+                if usage.estimated_cost is not None else "unknown")
+        print(f"Free tier · estimate at list price: {cost}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot_id", type=int)
     parser.add_argument("issue_number", type=int)
+    parser.add_argument("--explain", action="store_true",
+                        help="Reuse a cached explanation or send public excerpts to Gemini")
     args = parser.parse_args()
     try:
         with connect() as conn:
             brief = build_brief(conn, args.snapshot_id, args.issue_number,
                                 progress=lambda stage: print(stage, flush=True))
+            explanation = explain(conn, args.snapshot_id, brief) if args.explain else None
     except psycopg.Error as error:
         parser.exit(1, f"Database read failed ({error.sqlstate or type(error).__name__}).\n")
     except (OSError, ValueError) as error:
@@ -245,6 +298,8 @@ def main() -> None:
         print(brief.notice)
     if brief.confidence_warning:
         print(f"Low confidence · {brief.confidence_warning}")
+    if explanation is not None:
+        _show_explanation(explanation)
     if brief.omitted:
         print(f"Semantic query tokens omitted: {brief.omitted}. BM25 used the full issue.")
     print("\nHow to reproduce · No tests run by FirstMerge")
@@ -274,6 +329,7 @@ def main() -> None:
             for number, line in enumerate(item.preview, item.preview_start):
                 print(f"{number:5} | {_display(line)}")
             print(item.url)
+    _show_similar(brief)
 
 
 if __name__ == "__main__":
