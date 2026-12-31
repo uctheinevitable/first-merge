@@ -117,6 +117,11 @@ button:disabled + .pending, .contribution:has(fieldset:disabled) .pending { disp
 :root[data-theme=light] { --danger:oklch(44% .16 25) }
 .contribution h2 a { color:var(--text); text-decoration:none }
 .contribution h2 a:is(:hover,:focus-visible) { text-decoration:underline }
+.contribution:target { border-color:var(--accent); scroll-margin-top:16px }
+.contribution summary { color:var(--accent); cursor:pointer }
+.stage-history { padding:0; margin-top:12px }
+.stage-history li { padding-block:8px; border-top:1px solid var(--line) }
+.stage-history time { color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums }
 .steps { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); padding:0; margin:0; border:none; gap:0 }
 .steps button { border-radius:0; padding:8px 4px; background:transparent; font-weight:400 }
 .steps button+button { border-left:none }

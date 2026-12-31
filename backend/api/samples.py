@@ -46,4 +46,3 @@ ISSUES = (
           "The minimum is declared but never checked.",
           "pytest.raises(ValueError, validate_size, -1)", "Reject a zero chunk size"),
 )
-STATES = ("Exploring", "Claimed", "Reproducing", "Fixing", "PR open", "Merged")

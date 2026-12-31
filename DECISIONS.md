@@ -522,3 +522,10 @@ Map each question to a fixed task and search the pinned snapshot locally.
 Only public excerpts, issue text and matching public terms go to Gemini.
 This limits nuanced follow-ups but keeps private question text out of provider
 requests and PostgreSQL. Count question attempts separately from explanations.
+
+## Step 10.11 — Keep manual progress independent of the repository cache
+
+Key contributions by GitHub issue ID because different repositories reuse issue
+numbers. Retain display metadata and stage history when an index is removed.
+Record the current stage and its history event atomically. Repeated selections
+do not create events, and closing an issue never marks a contribution merged.

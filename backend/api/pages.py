@@ -9,8 +9,9 @@ from starlette.responses import Response
 from fastapi.templating import Jinja2Templates
 
 from backend.api import evaluation
-from backend.api.samples import ISSUES, STATES, Issue
+from backend.api.samples import ISSUES, Issue
 from database.queries import board as board_query
+from database.queries.contributions import STATES
 
 WEB = Path(__file__).resolve().parents[2] / "web"
 templates = Jinja2Templates(directory=WEB / "templates")
@@ -82,19 +83,20 @@ def preview(request: Request, number: int = 248,
     return response
 
 
-@router.get("/contributions")
+@router.get("/preview/contributions")
 def contributions(request: Request) -> HTMLResponse:
-    return render(request, "contributions")
+    """Keep sample cookies isolated from the PostgreSQL tracker."""
+    return render(request, "contributions", preview=True)
 
 
-@router.post("/contributions/{number}/{state}")
+@router.post("/preview/contributions/{number}/{state}")
 def change_state(request: Request, number: int, state: int) -> Response:
     item = find_issue(number)
     if not 0 <= state < len(STATES):
         raise HTTPException(404)
-    response = (render(request, "contribution", issue=item, current=state)
+    response = (render(request, "contribution", issue=item, current=state, preview=True)
                 if request.headers.get("HX-Request") == "true"
-                else RedirectResponse("/contributions", status_code=303))
+                else RedirectResponse("/preview/contributions", status_code=303))
     response.set_cookie(f"issue-{item.number}", str(state), httponly=True, samesite="strict")
     return response
 

@@ -12,6 +12,7 @@ from backend.brief.first import Brief, build_brief
 from backend.brief.questions import Answer, answer
 from database.connection import connect
 from database.queries.briefs import in_progress
+from database.queries.contributions import Tracking, tracking
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class Analysis:
     active: bool = False
     answer: Answer | None = None
     asking: bool = False
+    tracker: Tracking | None = None
 
 
 class Analyses:
@@ -115,8 +117,10 @@ class Analyses:
             with connect() as conn:
                 result = build_brief(conn, job.snapshot_id, job.number, progress=progress)
                 active = in_progress(conn, job.snapshot_id, job.number)
+                tracker = tracking(conn, job.snapshot_id, job.number)
                 explanation = saved_explanation(conn, job.snapshot_id, result)
-            finished = replace(job, result=result, explanation=explanation, active=active)
+            finished = replace(job, result=result, explanation=explanation, active=active,
+                               tracker=tracker)
         except psycopg.Error:
             finished = replace(job, error="Check PostgreSQL and retry.")
         except Exception as exc:

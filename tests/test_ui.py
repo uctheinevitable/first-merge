@@ -15,7 +15,7 @@ import pytest
 import psycopg
 
 from backend.main import app
-from backend.api import briefs, evaluation, repositories
+from backend.api import briefs, contributions, evaluation, repositories
 from backend.brief import jobs as brief_jobs
 from backend.brief import first as brief_builder
 from backend.brief import gemini
@@ -81,7 +81,7 @@ def local_index(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 @pytest.mark.parametrize("url", [
     "/", "/repositories", "/issues/248", "/issues/243", "/issues/237",
-    "/issues/221", "/contributions", "/evaluation", "/styleguide",
+    "/issues/221", "/preview/contributions", "/evaluation", "/styleguide",
 ])
 def test_page(url: str, local_index: Mock, board_rows: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(evaluation, "dashboard", Mock(return_value={}))
@@ -126,7 +126,7 @@ def test_repository_board_links(board_rows: Mock) -> None:
 def brief_page(db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     # Sample data. Use the same rollback-only connection for the background task.
     monkeypatch.setattr(briefs, "analyses", brief_jobs.Analyses())
-    for module in (briefs, brief_jobs, board):
+    for module in (briefs, brief_jobs, board, contributions):
         monkeypatch.setattr(module, "connect", lambda: nullcontext(db))
     monkeypatch.setattr(brief_jobs, "build_brief", partial(brief_jobs.build_brief, root=tmp_path))
     db.execute("INSERT INTO repositories (github_id, full_name) VALUES (42, 'demo/project')")
@@ -142,6 +142,42 @@ def poll_brief(page: str, status: int = 200) -> str:
     poll = re.search(r'hx-get="(/analysis/[a-f0-9]+)"', page)
     assert poll is not None
     return fetch(poll.group(1), "analysis", status=status)
+
+
+def test_persistent_tracker(db: psycopg.Connection, brief_page: str) -> None:
+    """Sample data. Refreshing a brief or tracker must not mutate manual progress."""
+    indexing.begin_snapshot(db, 42, "demo/project", "b" * 40)
+    empty = fetch("/contributions")
+    assert "No contributions yet" in empty and "Sample data" not in empty
+    assert 'hx-post="/contributions/track/1"' in poll_brief(fetch(brief_page))
+    assert "No contributions yet" in fetch("/contributions")
+    started = fetch("/contributions/track/1", "tracking", "POST")
+    assert "Tracking · Exploring" in started and '/contributions#issue-1' in started
+    page = fetch("/contributions")
+    assert "demo/project · #7" in page and "Fix parse &lt;script&gt;" in page
+    assert 'href="/brief/demo/project/7"' in page and "Stage history (1)" in page
+    card = fetch("/contributions/1/stage/2", "issue-1", "POST")
+    assert "Stage 3 of 6 · Reproducing" in card and "Stage history (2)" in card
+    assert card.count('aria-current="step"') == 1 and "<html" not in card
+    assert "Tracking · Reproducing" in poll_brief(fetch(brief_page))
+    assert "Tracking · Reproducing" in fetch("/contributions/track/1", "tracking", "POST")
+    assert "Stage history (2)" in fetch("/contributions")
+    assert "Unknown stage" in fetch("/contributions/1/stage/6", "issue-1", "POST", 422)
+    assert "Track this issue" in fetch("/contributions/2/stage/1", "issue-2", "POST", 404)
+    assert "no longer open" in fetch("/contributions/track/2", "tracking", "POST", 404)
+    fetch("/contributions/1/stage/5", method="POST", status=403)
+    db.execute("UPDATE issues SET state = 'closed'")
+    closed = fetch("/contributions")
+    assert "Closed in the local issue cache" in closed and "Stage 3 of 6" in closed
+    assert 'href="/brief/demo/project/7"' not in closed
+
+
+def test_tracker_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(contributions, "connect", Mock(side_effect=psycopg.Error("private detail")))
+    page = fetch("/contributions", status=503)
+    assert "Tracker unavailable" in page and "private detail" not in page
+    assert "Could not track" in fetch("/contributions/track/1", "tracking", "POST", 503)
+    assert "Could not save" in fetch("/contributions/1/stage/1", "issue-1", "POST", 503)
 
 
 def test_live_brief(db: psycopg.Connection, brief_page: str) -> None:
@@ -449,7 +485,7 @@ def test_issue_fragments() -> None:
 def test_preview() -> None:
     assert "Retry" in fetch("/preview/analyse?stage=1&fail=true", status=503)
     assert "View patch trail" in fetch("/preview/analyse?stage=3")
-    fetch("/contributions/248/2", method="POST", status=303)
+    fetch("/preview/contributions/248/2", method="POST", status=303)
 
 
 def test_local_assets() -> None:
@@ -554,7 +590,7 @@ def test_workflow_interrupted_refresh(db: psycopg.Connection, github_requests: M
 
 
 def test_single_card_update() -> None:
-    html = fetch("/contributions/248/2", "issue-248", "POST")
+    html = fetch("/preview/contributions/248/2", "issue-248", "POST")
     assert "Stage 3 of 6" in html and html.count("✓") == 2
     assert html.count('aria-current="step"') == 1
     assert "issue-243" not in html and "<html" not in html

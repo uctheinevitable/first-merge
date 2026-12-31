@@ -23,6 +23,7 @@
   </section>
   </div>
   <aside class="stack" aria-label="Issue tools">
+    {% with tracker = job.tracker %}{% include 'tracking.html' %}{% endwith %}
     {% include 'question.html' %}
     <section class="card stack" aria-labelledby="draft-heading">
       <h2 id="draft-heading">Draft comment</h2>

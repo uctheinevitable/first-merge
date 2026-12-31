@@ -1,0 +1,16 @@
+{# Only explicit local actions create tracker entries. Stage zero is already tracked. #}
+<div class="card stack tight" id="tracking" role="status">
+  {% if error %}
+  <p class="warning">{{ error }}</p><a href="">Reload page</a>
+  {% elif not tracker %}
+  <p>Issue unavailable. Refresh the repository to check its status.</p>
+  {% elif tracker.stage is not none %}
+  <strong>Tracking · {{ states[tracker.stage] }}</strong>
+  <a href="/contributions#issue-{{ tracker.issue_id }}">View contribution →</a>
+  {% else %}
+  <button hx-post="/contributions/track/{{ tracker.issue_id }}" hx-target="#tracking"
+          hx-swap="outerHTML" hx-disabled-elt="this">Track contribution</button>
+  <small class="pending">Saving to My contributions…</small>
+  <small>Start at Exploring. Tracking is local and never assigns the issue on GitHub.</small>
+  {% endif %}
+</div>

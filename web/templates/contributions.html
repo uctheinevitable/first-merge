@@ -1,12 +1,24 @@
 {% extends 'base.html' %}
 {% block title %}My contributions{% endblock %}
+{% block context %}Local tracker{% endblock %}
 {% block body %}<div class="stack">
+{% if preview %}
 <p>Update each stage by hand. Changes last for this browser session.</p>
 {% for issue in issues %}
 {% set current = request.cookies.get('issue-' ~ issue.number,'0')|int %}
+{% include 'contribution.html' %}
+{% endfor %}
+{% elif unavailable %}
+<section class="card stack" role="alert"><h2>Tracker unavailable</h2>
+<p>Check PostgreSQL and migration 007, then <a href="/contributions">retry</a>.</p></section>
+{% else %}
+<p>Choose a stage to save your progress locally. You can go back or skip stages. GitHub stays unchanged.</p>
+{% for issue in items %}
+{% set current = issue.stage %}
 {% include 'contribution.html' %}
 {% else %}
 <section class="card stack"><h2>No contributions yet</h2>
 <p>You haven’t tracked any issues. Open an issue brief and choose Track contribution.</p>
 <a href="/">Browse issues</a></section>
-{% endfor %}</div>{% endblock %}
+{% endfor %}
+{% endif %}</div>{% endblock %}

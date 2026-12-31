@@ -7,7 +7,7 @@
   <div class="separated">
     <button class="danger" hx-post="/repositories/{{ id }}/remove" hx-target="#index-summary"
             hx-swap="outerHTML" hx-disabled-elt="this"
-            hx-confirm="Delete the local index and cached issues for {{ name }}? GitHub is unchanged.">Delete index</button>
+            hx-confirm="Delete the local index and cached issues for {{ name }}? Tracked issue titles and progress will remain. GitHub is unchanged.">Delete index</button>
     <small class="pending" role="status">Removing index…</small>
   </div>
   {% else %}

@@ -1,19 +1,45 @@
-<section class="card stack contribution" id="issue-{{ issue.number }}">
+{% set key = issue.number if preview else issue.issue_id %}
+<section class="card stack contribution" id="issue-{{ key }}">
+  {% if preview %}
   <h2><a href="/issues/{{ issue.number }}">#{{ issue.number }} · {{ issue.title }}</a></h2>
+  {% else %}
   <div class="between">
-    <strong>Stage {{ current + 1 }} of {{ states|length }} · {{ states[current] }}</strong>
+    <span class="eyebrow">{{ issue.repository }} · #{{ issue.number }}</span>
+    <a href="https://github.com/{{ issue.repository }}/issues/{{ issue.number }}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a>
+  </div>
+  {% if issue.state == 'open' %}
+  <h2><a href="/brief/{{ issue.repository }}/{{ issue.number }}">{{ issue.title }}</a></h2>
+  {% else %}
+  <h2>{{ issue.title }}</h2>
+  <small>{{ 'Closed in the local issue cache.' if issue.state else 'Repository no longer indexed.' }} You can still update your progress.</small>
+  {% endif %}
+  {% endif %}
+  <div class="between">
+    <strong role="status">Stage {{ current + 1 }} of {{ states|length }} · {{ states[current] }}</strong>
     <small class="pending" role="status">Saving stage…</small>
   </div>
   <form method="post">
-    <fieldset class="steps" aria-label="Stage for issue {{ issue.number }}">
+    <fieldset class="steps" aria-label="Stage for {{ issue.repository if not preview else 'sample issue' }} #{{ issue.number }}">
     {% for state in states %}
-      {% set path = '/contributions/' ~ issue.number ~ '/' ~ loop.index0 %}
-      <button id="stage-{{ issue.number }}-{{ loop.index0 }}" formaction="{{ path }}"
+      {% set path = ('/preview/contributions/' ~ key ~ '/' if preview else '/contributions/' ~ key ~ '/stage/') ~ loop.index0 %}
+      <button id="stage-{{ key }}-{{ loop.index0 }}" formaction="{{ path }}"
               hx-post="{{ path }}" hx-target="closest section" hx-swap="outerHTML"
               hx-disabled-elt="closest fieldset" {% if loop.index0 == current %}aria-current="step"{% endif %}>
-        {% if loop.index0 < current %}✓ {% endif %}{{ state }}
+        {% if preview and loop.index0 < current %}✓ {% endif %}{{ state }}
       </button>
     {% endfor %}
     </fieldset>
   </form>
+  {% if not preview %}
+  <details>
+    <summary>Stage history ({{ issue.history|length }})</summary>
+    <ol class="stage-history">
+      {% for stage, changed in issue.history %}
+      <li class="between"><span>{{ states[stage] }}</span>
+        <time datetime="{{ changed.isoformat() }}">{{ changed.strftime('%d %b %Y · %H:%M:%S %z') }}</time>
+      </li>
+      {% endfor %}
+    </ol>
+  </details>
+  {% endif %}
 </section>

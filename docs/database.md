@@ -49,6 +49,18 @@ unavailable the brief identifies the BM25 fallback. Documentation uses its
 own BM25 results. The shown code files come from the best chunk per path in
 the first 50 candidates. An excerpt can start or end partway through a line.
 
+## Manual contribution tracker
+
+Migration 007 adds one contribution per GitHub issue ID. Choose **Track
+contribution** on a live brief to enter Exploring. The six stages are manual
+and local. Skips and corrections are allowed. Each actual change updates
+the current stage and appends a timestamped event in one transaction.
+
+Deleting a repository index retains tracked issue IDs, names, numbers, titles
+and stage history. The tracker uses the latest cached metadata when available
+and the saved identity otherwise. Sample cookies only affect
+`/preview/contributions` and are never imported into the live tracker.
+
 ## Closed issue history
 
 After migration 005, run `python -m backend.ingest.history OWNER/REPO --limit 20`.
