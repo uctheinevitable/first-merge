@@ -477,3 +477,19 @@ Use the GitHub closing event at the current closure time and require the same
 repository and merged PR SHA. This prioritizes precision and misses manually
 closed fixes or missing events. Cache checks by issue revision for 24 hours.
 Commit each completed issue independently so rate limits preserve progress.
+
+## Step 10.5 — Rank discussions independently of verified fixes
+
+Search checked local history with a separate in-memory BM25 index. Give title
+words extra weight and require overlap involving a title to limit template noise.
+Show up to three discussions, including those without verified fixes. Attach
+only PRs that meet the importer's closing commit criteria. These results are
+historical context and never affect the five ranked files or source citations.
+
+## Step 10.6 — Cache cited explanations and account for each attempt
+
+Bind cached explanations to issue content, snapshot, ordered evidence, model
+and prompt version. A five-minute reservation limits duplicate generation
+without holding locks during HTTP. Store each attempt separately, including
+failures. Keep unknown usage null and compute list-price estimates with exact
+decimal arithmetic. Keep the live local brief independent of generation.

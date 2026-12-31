@@ -63,6 +63,31 @@ merged PR from the same repository with the same closing and merge SHA.
 A missing link means no verified match in the imported evidence. A reopened
 issue loses its previous closure metadata and verified closing links.
 
+## Explanation cache and call accounting
+
+Migration 006 adds `briefs`, `llm_calls` and `model_pricing`. Inspect the local
+counts and latest rates with `python -m backend.brief.accounting`. This command
+does not contact a provider or generate a brief.
+
+Use an idle connection so each short transaction commits before network I/O.
+Call `backend.brief.cache.acquire` with the current brief, model and prompt
+version. Reuse a returned explanation. If another worker holds the reservation,
+wait for a result or keep the local brief. Only the token holder may generate.
+Use `cache.publish` for cited claims and `database.queries.briefs.finish` with
+`None` to release after a provider failure. Abandoned reservations expire after
+five minutes. A replacement owner prevents a late writer from overwriting its result.
+
+Use `database.queries.accounting.begin` and `finish` once per HTTP attempt.
+Include retries, count output thinking tokens once and leave unavailable counts
+null. Keep questions and agent calls separate from generation totals. Latency
+is the sum of attempt durations, excluding waits between retries. Call rows
+survive repository removal without a brief reference or any prompt text.
+
+Append price changes as new rows. The standard rates come from
+[Google's pricing page](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite).
+Display the currency and label the result "estimate at list price". Missing
+usage or an unpriced response model leaves the total cost unknown.
+
 ## Evaluation storage
 
 Migration 003 stores one run per method and sample. Record the dataset revision,
