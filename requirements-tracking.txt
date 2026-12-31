@@ -1,0 +1,4 @@
+# Optional local experiment history and dashboard for reranker training.
+mlflow==3.19.0
+# Keep the API version already used by FastAPI in Anaconda base.
+opentelemetry-api==1.46.2

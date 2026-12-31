@@ -422,3 +422,12 @@ Evaluate all scored validation issues after each epoch. Keep the earliest
 highest file MRR and stop after one epoch without improvement. This saves
 GPU time but can miss a later rebound. The isolated four-update smoke run
 uses the same warmup schedule and validates once to exercise recovery.
+
+## Step 9.7 — Keep MLflow local and recover from training checkpoints
+
+Use a separate SQLite database for the single local training writer. Record
+metrics by optimizer step. Divide each update loss by its mean group weight
+for a second diagnostic only. Preserve the weighted objective for training.
+Reuse matching metric history on resume. If live logging ran ahead of a
+checkpoint, retain the interrupted attempt and backfill a new run from
+committed progress so replayed steps cannot mix with earlier timings.

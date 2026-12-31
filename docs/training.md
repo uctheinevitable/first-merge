@@ -82,3 +82,32 @@ the retained groups uniformly. Multiply each group's cross-entropy by its
 weight before gradient accumulation. Average over the number of groups in
 the update. Dividing each single-group loss by its weight cancels the effect.
 This balances issue texts, without equalizing the repositories themselves.
+
+## Inspect local MLflow metrics
+
+From the project root, preview a saved smoke run with
+`python -m ml.train.tracking --run smoke`. Preview needs no MLflow install.
+After verifying the optional pins in `requirements-tracking.txt` in Anaconda
+base, add `--sync` to import the saved report. Run sync only when the training
+writer has stopped. Repeat it to verify the same run ID and metric history.
+Imports use the original step numbers and the time of import.
+
+For live tracking, add `--track` to the training command on both start and
+resume. Checkpoints remain authoritative. Interrupted attempts that got
+ahead of the checkpoint stay separate in the dashboard. A limited run stays
+open until its final validation. Only settings, identifiers and scalar
+metrics go to MLflow. The checkpoints remain in the ignored run directory.
+
+After the first sync, start the dashboard in a separate base terminal from
+the project root. Keep the server on the loopback interface.
+
+```powershell
+$env:MLFLOW_DISABLE_TELEMETRY = "true"
+mlflow server --backend-store-uri sqlite:///caches/training/mlflow/tracking.db --host 127.0.0.1 --port 5000 --workers 1
+```
+
+Open http://127.0.0.1:5000 and select **FirstMerge reranker**. Plot loss,
+normalized loss, learning rate, groups per second and peak reserved bytes
+against step. Validation MRR appears only after evaluation. Four smoke
+updates exercise the logging path. Compare model quality on the full run.
+Stop the dashboard with Ctrl+C.

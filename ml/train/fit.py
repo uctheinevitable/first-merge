@@ -20,6 +20,7 @@ from ml.train.engine import batches, epoch_order, learning_rate, update, validat
 from ml.train.objective import TrainingConfig
 from ml.train.runtime import optimizer_for, training_model
 from ml.train.token_cache import TokenCache, open_cache
+from ml.train.tracking import Tracker
 from ml.train.validation_cache import ValidationIssue, load_validation
 
 
@@ -54,7 +55,7 @@ def verify_history(progress: Progress, config: TrainingConfig, groups: int, tota
 def fit(
     folder: Path, identity: dict, progress: Progress, config: TrainingConfig,
     ranker: Reranker, optimizer: torch.optim.Optimizer, pilot: Pilot, cache: TokenCache,
-    issues: tuple[ValidationIssue, ...], limit: int | None,
+    issues: tuple[ValidationIssue, ...], limit: int | None, tracker: Tracker | None = None,
 ) -> None:
     """Advance from a committed step. A boundary checkpoint may still need validation."""
     model = ranker.model
@@ -88,19 +89,30 @@ def fit(
                     if step % SAVE_EVERY == 0 or step in (stop, end):
                         save(folder, identity, progress, model, optimizer)
                         print(f"Saved update {step}", flush=True)
+                    if tracker is not None:
+                        try:
+                            tracker.log(row)
+                        except Exception:
+                            # Preserve even an unscheduled update if the local store fails.
+                            save(folder, identity, progress, model, optimizer)
+                            raise
         if progress.step == end:
             optimizer.zero_grad(set_to_none=True)
             print(f"Validating {len(issues)} issues at update {end}", flush=True)
             mrr = validation_mrr(ranker, issues, bf16=bf16)
             improved = progress.validate(mrr, len(issues))
             save(folder, identity, progress, model, optimizer, improved=improved)
+            if tracker is not None:
+                tracker.log(progress.validations[-1])
             print(json.dumps({"validation": progress.validations[-1], "best": progress.best,
                               "early_stop": progress.stopped}), flush=True)
         if progress.step >= stop:
             break
+    if tracker is not None:
+        tracker.finish(progress)
 
 
-def run(mode: str, resume: bool, limit: int | None) -> None:
+def run(mode: str, resume: bool, limit: int | None, *, track: bool = False) -> None:
     """Keep smoke weights separate. Both modes use the full pilot learning-rate schedule."""
     folder = RUNS / mode
     latest = folder / "latest.pt"
@@ -128,9 +140,13 @@ def run(mode: str, resume: bool, limit: int | None) -> None:
         model = training_model(config)
         optimizer = optimizer_for(model, config)
         progress = restore(folder, identity, model, optimizer) if resume else Progress()
+        tracker = None
+        if track:
+            verify_history(progress, config, len(pilot.groups), identity["total_steps"])
+            tracker = Tracker(identity, progress, pilot)
         print(json.dumps({"mode": mode, "starting_step": progress.step, "total": identity["total_steps"]}))
         fit(folder, identity, progress, config, Reranker(tokenizer, model), optimizer,
-            pilot, cache, issues, limit)
+            pilot, cache, issues, limit, tracker)
         print(f"Completed updates: {progress.step}. Report: {folder / 'progress.json'}")
 
 
@@ -139,12 +155,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", choices=("smoke", "pilot"), required=True)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--track", action="store_true", help="Log live updates to local MLflow")
     parser.add_argument("--limit", type=int, help="Maximum additional optimizer updates")
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
     try:
-        run(args.run, args.resume, args.limit)
+        run(args.run, args.resume, args.limit, track=args.track)
     except KeyboardInterrupt:
         parser.exit(130, "Interrupted. Resume from latest.pt if present, otherwise start again.\n")
     except psycopg.Error as error:
