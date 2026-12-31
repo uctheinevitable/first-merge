@@ -1,10 +1,24 @@
 <div class="stack patch-trail">
   {% include 'contribution_rules.html' %}
+  <div class="split">
+    {% include 'explanation.html' %}
+    <aside class="card stack" aria-labelledby="draft-heading">
+      <h2 id="draft-heading">Draft comment</h2>
+      {% if job.active %}
+      <p class="warning">Someone is already working on this. Check the assignment and open PRs first.</p>
+      {% endif %}
+      <label class="stack tight">Message for the maintainer
+        <textarea readonly rows="6">{% if job.active %}Hi! I saw activity on #{{ brief.issue.number }}. Would help with reproduction or regression tests be useful?{% else %}Hi! May I work on #{{ brief.issue.number }}? I’d like to reproduce the reported behavior first{% if brief.tests %} and check the existing tests{% endif %}. Is there anything I should know before starting?{% endif %}</textarea>
+      </label>
+      <small>Check who’s working on the issue and review the contribution rules before copying this to GitHub. FirstMerge never posts it.</small>
+    </aside>
+  </div>
   <section class="card stack">
     <div class="between">
       <h2>Patch trail</h2>
       <div class="meta"><a href="#code">Code ({{ brief.code|length }})</a>
         <a href="#tests">Suggested tests ({{ brief.tests|length }})</a>
+        <a href="#similar">Similar issues ({{ brief.similar.matches|length }})</a>
         <a href="#docs">Documentation ({{ brief.docs|length }})</a></div>
     </div>
     <p role="status">{% if brief.method == 'Hybrid' %}Hybrid search combines keyword and semantic matches for code.{% else %}BM25 keyword search ranked the code.{% endif %}
@@ -47,7 +61,8 @@
         <h3>{{ hit.title }}</h3>
         <a href="{{ hit.url }}" target="_blank" rel="noopener noreferrer"><code>{{ loc.path }} · L{{ loc.start_line }}{% if loc.end_line != loc.start_line %}–{{ loc.end_line }}{% endif %}</code> ↗</a>
         {% if hit.reason %}<small>{{ hit.reason }}</small>{% endif %}
-        {% if hit.keywords %}<small>Matched in path or text · {{ hit.keywords|join(', ') }}</small>{% endif %}
+        {% if hit.keywords %}<details><summary>Matched terms ({{ hit.keywords|length }})</summary>
+          <small>Matched in path or text · {{ hit.keywords|join(', ') }}</small></details>{% endif %}
         <pre><code>{% for line in hit.preview %}<span><b>{{ hit.preview_start + loop.index0 }}</b>  {{ line }}</span>{% endfor %}</code></pre>
       </li>
     {% endfor %}
@@ -57,4 +72,28 @@
     {% endif %}
   </section>
   {% endfor %}
+  <section class="card stack" id="similar">
+    <h2>Similar closed issues</h2>
+    {% if not brief.similar.searched %}
+    <p>No checked history for this repository yet. Import closed issues locally, then reopen this brief.</p>
+    <pre><code>python -m backend.ingest.history {{ brief.issue.repository }} --limit 20</code></pre>
+    {% elif not brief.similar.matches %}
+    <p>No close keyword matches among {{ brief.similar.searched }} cached closed issues. Try another issue or refresh the history.</p>
+    {% else %}
+    <p>BM25 searched {{ brief.similar.searched }} cached closed issues. A closed discussion may have ended without a fix.</p>
+    <ol class="trail">
+      {% for item in brief.similar.matches %}
+      <li>
+        <h3><a href="https://github.com/{{ brief.issue.repository }}/issues/{{ item.number }}" target="_blank" rel="noopener noreferrer">#{{ item.number }} · {{ item.title }} ↗</a></h3>
+        <small>Shared terms · {{ item.terms|join(', ') }}</small>
+        {% for number, title in item.pulls %}
+        <a href="https://github.com/{{ brief.issue.repository }}/pull/{{ number }}" target="_blank" rel="noopener noreferrer">Merged PR #{{ number }} · {{ title }} ↗</a>
+        {% else %}
+        <small>No verified merged PR in the local history.</small>
+        {% endfor %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+  </section>
 </div>

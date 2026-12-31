@@ -507,3 +507,11 @@ Offer Gemini only IDs from the submitted public excerpts. Reject the whole
 answer if any claim fails validation, before the provider records success.
 Keep links under local control and show the original attempt totals on cache
 hits. Citation checks establish provenance. Contributors still verify meaning.
+
+## Step 10.9 — Keep generation explicit in the live brief
+
+Page loads and polls only read results. An explicit POST can request a new
+explanation without replacing the checklist. Click #3915 showed that a call
+site can be mistaken for evidence of a helper's implementation. Prompt v2
+separates reported behavior from visible code. Show a matching v1 result with
+an earlier-version warning until the contributor chooses to update it.

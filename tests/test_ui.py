@@ -3,6 +3,7 @@
 import asyncio
 from contextlib import nullcontext
 from functools import partial
+import json
 from pathlib import Path
 import re
 from unittest.mock import MagicMock, Mock
@@ -17,6 +18,7 @@ from backend.main import app
 from backend.api import briefs, evaluation, repositories
 from backend.brief import jobs as brief_jobs
 from backend.brief import first as brief_builder
+from backend.brief import gemini
 from backend.brief import search as brief_search
 from backend.index.fixed_chunks import VERSION as FIXED_VERSION
 from backend.index.pipeline import index_snapshot
@@ -157,6 +159,97 @@ def test_live_brief(db: psycopg.Connection, brief_page: str) -> None:
     assert "&lt;em&gt;parse&lt;/em&gt;" in trail and "&lt;script&gt;" in trail
     assert "No matching documentation" in trail and "Sample data" not in trail
     assert "No matching Python tests" in trail and "No test command identified" in trail
+    assert "No checked history" in trail and "backend.ingest.history demo/project" in trail
+    assert "May I work on #7?" in trail and "textarea readonly" in trail
+
+
+def test_live_explanation_is_opt_in_and_cached(
+    db: psycopg.Connection, brief_page: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sample data. Only the explicit POST may contact the mocked provider."""
+    sid = indexing.begin_snapshot(db, 42, "demo/project", "a" * 40)
+    file_id = indexing.save_file(db, sid, "src/main.py", "c" * 64, "v1")
+    db.execute(indexing.INSERT_CODE, (file_id, UUID(int=1), "parse", 4, 4,
+                                     "d" * 64, "def parse(): pass"))
+    db.execute("UPDATE issues SET assignees = ARRAY['demo']")
+    monkeypatch.setenv("GEMINI_API_KEY", "sample-key")
+    monkeypatch.setenv("GEMINI_MODEL", gemini.MODEL)
+    post = Mock()
+    monkeypatch.setattr(gemini, "_post", post)
+    trail = poll_brief(fetch(brief_page))
+    assert "Someone is already working on this" in trail and "May I work" not in trail
+    assert "Explain issue" in trail
+    panel = re.search(r'hx-post="(/analysis/([a-f0-9]+)/explanation)"', trail)
+    assert panel is not None
+    url, key = panel.groups()
+    job = briefs.analyses.get(key)
+    assert job and job.result and job.result.code
+    evidence = job.result.code[0].evidence_id
+    assert "Explain issue" in fetch(url, "explanation")
+    post.assert_not_called()
+    claims = [{"text": "Inspect <script>parse</script>.", "references": [evidence]}]
+    post.return_value = (200, "", {
+        "modelVersion": gemini.MODEL,
+        "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 10},
+        "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(claims)}]}}],
+    })
+    pending = fetch(url, "explanation", "POST")
+    assert f'hx-get="{url}"' in pending and 'aria-busy="true"' in pending
+    answer = fetch(url, "explanation")
+    assert "Inspect &lt;script&gt;parse&lt;/script&gt;" in answer
+    assert "src/main.py#L4" in answer and "USD 0.000055" in answer
+    assert "Patch trail" not in answer and "Draft comment" not in answer
+    assert fetch(url, "explanation", "POST") == answer
+    cached = poll_brief(fetch(brief_page))
+    assert "No new call on this view" in cached and "Update explanation" not in cached
+    db.execute("UPDATE briefs SET prompt_version = 'explanation-v1'")
+    prior = poll_brief(fetch(brief_page))
+    assert "Earlier prompt" in prior and "Update explanation" in prior
+    post.assert_called_once()
+
+
+def test_unavailable_explanation_keeps_local_trail(
+    db: psycopg.Connection, brief_page: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sample data. A failed generation still shows the real attempt and unknown usage."""
+    sid = indexing.begin_snapshot(db, 42, "demo/project", "a" * 40)
+    file_id = indexing.save_file(db, sid, "main.py", "c" * 64, "v1")
+    db.execute(indexing.INSERT_CODE, (file_id, UUID(int=1), "parse", 1, 1,
+                                     "d" * 64, "def parse(): pass"))
+    monkeypatch.setenv("GEMINI_API_KEY", "sample-key")
+    monkeypatch.setenv("GEMINI_MODEL", gemini.MODEL)
+    monkeypatch.setattr(gemini, "_post", Mock(return_value=(429, "", {"error": {"message": "Daily quota"}})))
+    page = fetch(brief_page)
+    trail = poll_brief(page)
+    panel = re.search(r'hx-post="(/analysis/[a-f0-9]+/explanation)"', trail)
+    assert panel is not None
+    fetch(panel[1], "explanation", "POST")
+    failed = poll_brief(page)
+    assert "Daily Gemini quota" in failed and "Retry explanation" in failed
+    assert "Unknown" in failed and "main.py#L1" in failed and "Draft comment" in failed
+    assert "expired" in fetch("/analysis/expired/explanation", "explanation", status=410)
+
+
+def test_similar_issue_links_and_escaped_titles(db: psycopg.Connection, brief_page: str) -> None:
+    """Sample data. The real route must distinguish discussions from verified fixes."""
+    indexing.begin_snapshot(db, 42, "demo/project", "b" * 40)
+    db.execute("""
+        INSERT INTO issues (github_id, repository_id, number, title, state, labels, assignees,
+                            created_at, updated_at, closed_at, history_checked_at, closing_commit_sha)
+        VALUES (101, 42, 8, 'Parse <script>', 'closed', '{}', '{}', now(), now(), now(), now(), %s),
+               (102, 42, 9, 'Parse arguments', 'closed', '{}', '{}', now(), now(), now(), now(), NULL)
+    """, ("a" * 40,))
+    db.execute("""
+        INSERT INTO pull_requests (github_id, repository_id, number, state, updated_at,
+                                   title, merged_at, merge_commit_sha)
+        VALUES (201, 42, 10, 'closed', now(), 'Fix <em>parse</em>', now(), %s)
+    """, ("a" * 40,))
+    db.execute("INSERT INTO issue_pr_links VALUES (101, 201, true)")
+    trail = poll_brief(fetch(brief_page))
+    assert "Similar closed issues" in trail and "Parse &lt;script&gt;" in trail
+    assert "/demo/project/issues/8" in trail and "/demo/project/issues/9" in trail
+    assert "/demo/project/pull/10" in trail and "Fix &lt;em&gt;parse&lt;/em&gt;" in trail
+    assert trail.count("No verified merged PR") == 1
 
 
 def test_live_contribution_rules(
@@ -248,7 +341,9 @@ def test_board_to_pinned_citations(
     ]
     assert "<b>3</b>  def parse():" in trail and "<b>2</b>  Read the input." in trail
     assert "demo/other" not in trail
-    assert poll_brief(fetch(links[0])) == trail
+    # Every analysis receives a new opaque key for the opt-in explanation form.
+    dynamic = r"/analysis/[a-f0-9]+/explanation"
+    assert re.sub(dynamic, "", poll_brief(fetch(links[0]))) == re.sub(dynamic, "", trail)
 
 
 def test_reanalysis_updates_commit_and_lines(

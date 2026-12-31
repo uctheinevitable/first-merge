@@ -59,3 +59,17 @@ def status(request: Request, key: str) -> HTMLResponse:
     response.status_code = 410 if not job else 503 if error else 200
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@router.api_route("/analysis/{key}/explanation", methods=["GET", "POST"])
+def explanation_panel(request: Request, key: str, tasks: BackgroundTasks) -> HTMLResponse:
+    """Only a deliberate POST may spend quota. Polls read the existing job."""
+    pending = analyses.start_explanation(key) if request.method == "POST" else None
+    if pending:
+        tasks.add_task(analyses.run_explanation, pending)
+    job = pending or analyses.get(key)
+    response = render(request, "explanation", job=job)
+    if not job or not job.result:
+        response.status_code = 410
+    response.headers["Cache-Control"] = "no-store"
+    return response

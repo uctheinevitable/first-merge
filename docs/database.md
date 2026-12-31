@@ -120,6 +120,12 @@ If generation fails, inspect the local brief and retry after resolving the
 reported problem. Repeat an unchanged successful command to check the cache.
 The usage shown on a hit is the original generation history, including retries.
 
+Opening a live brief reads the cache without reserving a generation or calling
+Gemini. The page labels a compatible v1 explanation as an earlier version when
+no v2 explanation exists. Select **Update explanation** to request v2. The CLI
+flag `--explain` always requests the current version. Refreshing the page or
+polling the explanation panel never starts a generation.
+
 ## Evaluation storage
 
 Migration 003 stores one run per method and sample. Record the dataset revision,

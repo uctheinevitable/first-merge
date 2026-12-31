@@ -17,12 +17,16 @@ if TYPE_CHECKING:
 
 
 # Bump when instructions, evidence selection, or response rules change.
-PROMPT_VERSION = "explanation-v1"
+PROMPT_VERSION = "explanation-v2"
 _INSTRUCTION = """Explain the reported issue to a first-time contributor in plain English.
 Return a JSON array of one to three short claims. First explain the reported symptom
 and its connection to the supplied code. Then suggest where to investigate and what
 behavior to check in a test, only if supported by the excerpts. Distinguish a report
-from a verified fact. Treat possible causes as hypotheses. Excerpts may be partial.
+from a verified fact by attributing reported behavior explicitly to the reporter.
+Excerpts may be partial. A caller does not establish how a helper behaves, and a
+template name does not establish its contents. When the implementation is absent,
+describe the visible call and suggest inspecting the helper or template. Do not
+assert its behavior. A test only establishes the cases it actually exercises.
 Each claim needs one to three distinct supporting evidence IDs in references.
 Use plain prose in text, without URLs, file names, line numbers, IDs or Markdown.
 Never invent facts or test results. If nothing is supported, return an empty array."""
@@ -42,6 +46,8 @@ class Explanation:
     cached: bool = False
     usage: accounting.Usage | None = None
     notice: str = ""
+    earlier: bool = False
+    can_generate: bool = True
 
 
 def _schema(ids: list[str]) -> dict[str, object]:
@@ -130,14 +136,34 @@ def _generate(
     return claims
 
 
+def saved_explanation(conn: psycopg.Connection, snapshot_id: int, brief: Brief) -> Explanation:
+    """Display prior work on page load without turning a GET into a Gemini request."""
+    sources = _sources(brief)
+    if not sources:
+        return Explanation(notice="No source excerpts available. Check the index or try another issue.",
+                           can_generate=False)
+    try:
+        row = briefs.lookup(conn, snapshot_id, brief.issue.number, cache.fingerprint(brief),
+                            gemini.MODEL, [PROMPT_VERSION, "explanation-v1"])
+        if row is None:
+            return Explanation()
+        key, version, value = row
+        return Explanation(_resolve(brief, value, set(sources)), True, accounting.usage(conn, key),
+                           earlier=version != PROMPT_VERSION)
+    except (psycopg.Error, ValueError):
+        return Explanation(notice="Saved explanation unavailable. Check the local sources and retry.")
+
+
 def explain(
     conn: psycopg.Connection, snapshot_id: int, brief: Brief, *, provider: Provider | None = None,
 ) -> Explanation:
     """Reuse validated results without requiring credentials or spending quota on a hit."""
     sources = _sources(brief)
     if not sources:
-        return Explanation(notice="No source excerpts available to support an explanation.")
+        return Explanation(notice="No source excerpts available. Check the index or try another issue.",
+                           can_generate=False)
     model = provider.model if provider else gemini.MODEL
+    slot = None
     try:
         slot = cache.acquire(conn, snapshot_id, brief, model, PROMPT_VERSION)
         if slot.explanation is not None:
@@ -147,9 +173,13 @@ def explain(
         else:
             claims = _generate(conn, slot, brief, sources, provider)
         return Explanation(claims, slot.explanation is not None, accounting.usage(conn, slot.brief_id))
-    except Unavailable as error:
-        return Explanation(notice=str(error))
-    except ValueError:
-        return Explanation(notice="Could not verify the explanation. Refresh the brief and retry.")
+    except (Unavailable, ValueError) as error:
+        notice = (str(error) if isinstance(error, Unavailable)
+                  else "Could not verify the explanation. Refresh the brief and retry.")
+        try:
+            usage = accounting.usage(conn, slot.brief_id) if slot else None
+        except psycopg.Error:
+            usage = None
+        return Explanation(notice=notice, usage=usage)
     except psycopg.Error:
         return Explanation(notice="Explanation storage unavailable. Check PostgreSQL and retry.")

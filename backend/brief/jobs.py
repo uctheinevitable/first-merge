@@ -7,8 +7,10 @@ from uuid import uuid4
 
 import psycopg
 
+from backend.brief.explanation import Explanation, explain, saved_explanation
 from backend.brief.first import Brief, build_brief
 from database.connection import connect
+from database.queries.briefs import in_progress
 
 
 @dataclass(frozen=True)
@@ -19,9 +21,14 @@ class Analysis:
     stage: str = "Reading the cached issue"
     result: Brief | None = None
     error: str = ""
+    explanation: Explanation = Explanation()
+    explaining: bool = False
+    active: bool = False
 
 
 class Analyses:
+    """Keep local results accessible while an optional explanation runs."""
+
     def __init__(self) -> None:
         self._lock = Lock()
         self._jobs: dict[str, Analysis] = {}
@@ -32,7 +39,10 @@ class Analyses:
                 return None
             # Keep recent results available to tabs that have not polled yet.
             if len(self._jobs) >= 4:
-                del self._jobs[next(iter(self._jobs))]
+                oldest = next((key for key, job in self._jobs.items() if not job.explaining), None)
+                if oldest is None:
+                    return None
+                del self._jobs[oldest]
             job = Analysis(uuid4().hex, snapshot_id, number)
             self._jobs[job.key] = job
             return job
@@ -45,6 +55,28 @@ class Analyses:
         with self._lock:
             self._jobs[job.key] = job
 
+    def start_explanation(self, key: str) -> Analysis | None:
+        """Ignore duplicate submissions while a worker owns this panel."""
+        with self._lock:
+            job = self._jobs.get(key)
+            if (not job or not job.result or job.explaining or not job.explanation.can_generate
+                    or (job.explanation.claims and not job.explanation.earlier)):
+                return None
+            pending = replace(job, explaining=True)
+            self._jobs[key] = pending
+            return pending
+
+    def run_explanation(self, job: Analysis) -> None:
+        """Never replace the local patch trail with a provider error."""
+        assert job.result is not None
+        try:
+            with connect() as conn:
+                result = explain(conn, job.snapshot_id, job.result)
+        except Exception as exc:
+            logging.error("Explanation failed (%s)", type(exc).__name__)
+            result = Explanation(notice="Explanation unavailable. Check your connection and retry.")
+        self._save(replace(job, explaining=False, explanation=result))
+
     def run(self, job: Analysis) -> None:
         def progress(stage: str) -> None:
             self._save(replace(job, stage=stage))
@@ -52,7 +84,9 @@ class Analyses:
         try:
             with connect() as conn:
                 result = build_brief(conn, job.snapshot_id, job.number, progress=progress)
-            finished = replace(job, result=result)
+                active = in_progress(conn, job.snapshot_id, job.number)
+                explanation = saved_explanation(conn, job.snapshot_id, result)
+            finished = replace(job, result=result, explanation=explanation, active=active)
         except psycopg.Error:
             finished = replace(job, error="Check PostgreSQL and retry.")
         except Exception as exc:

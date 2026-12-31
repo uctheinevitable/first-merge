@@ -171,6 +171,12 @@ pre span { display:block }
 .patch-trail .trail li { grid-template-columns:minmax(0,1fr) }
 .patch-trail pre b { color:var(--muted); font-weight:400; user-select:none }
 .patch-trail section { scroll-margin-top:16px }
+/* The explanation swaps independently. Keep token totals legible in either theme. */
+.patch-trail textarea { width:100%; line-height:1.5 }
+.patch-trail .model-usage { border-top:1px solid var(--line); padding-top:16px }
+.model-usage dl { display:flex; flex-wrap:wrap; gap:12px 24px; margin:0 }
+.model-usage dt { font-size:14px; color:var(--muted) }
+.model-usage dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums }
 /* Keep long repository paths and task text inside the mobile checklist. */
 #contribution-rules summary + * { margin-top:12px }
 #contribution-rules label {

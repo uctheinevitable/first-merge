@@ -1,0 +1,62 @@
+{# Only this panel is replaced during generation. The checklist stays in the page. #}
+<section class="card stack" id="explanation" aria-labelledby="explanation-title"
+         {% if job and job.explaining %}hx-get="/analysis/{{ job.key }}/explanation"
+         hx-trigger="load delay:1s" hx-swap="outerHTML" aria-busy="true"{% endif %}>
+  <div class="between">
+    <h2 id="explanation-title">Issue in plain language</h2>
+    {% if job and job.explanation.claims and not job.explaining %}
+    <span class="badge">{{ 'Cached' if job.explanation.cached else 'Generated' }}</span>
+    {% endif %}
+  </div>
+  {% if not job or not job.result %}
+  <p role="alert">This analysis expired. <a href="">Reload the brief</a> to try again.</p>
+  {% elif job.explaining %}
+  <p role="status">Checking the cache and preparing a cited explanation…</p>
+  <progress aria-label="Preparing explanation"></progress>
+  <small>Keep reading below. If this stops updating, <a href="">reload the brief</a>.</small>
+  {% else %}
+  {% set result = job.explanation %}
+  {% if result.notice %}<p class="warning" role="status">{{ result.notice }}</p>{% endif %}
+  {% if result.claims %}
+    {% if result.earlier %}
+    <p class="warning">Earlier prompt · This explanation may treat reported behavior as confirmed. Check the implementation behind each call.</p>
+    {% endif %}
+    {% for claim in result.claims %}
+    <div class="stack tight">
+      <p>{{ claim.text }}</p>
+      {% for source in claim.sources %}
+      {% set loc = source.match.location %}
+      <a href="{{ source.url }}" target="_blank" rel="noopener noreferrer"><code>{{ loc.path }} · L{{ loc.start_line }}{% if loc.end_line != loc.start_line %}–{{ loc.end_line }}{% endif %}</code> ↗</a>
+      {% endfor %}
+    </div>
+    {% endfor %}
+    <small>Gemini generated this explanation. Check each claim against the linked lines.</small>
+  {% endif %}
+  {% if result.usage and result.usage.attempts %}
+    {% set usage = result.usage %}
+    <div class="stack tight model-usage">
+      <h3>Model usage</h3>
+      {% if result.cached %}<small>Saved generation totals · No new call on this view</small>{% endif %}
+      <dl>
+        {% for name, value in [('Attempts', usage.attempts), ('Input tokens', usage.input_tokens),
+                               ('Output tokens', usage.output_tokens), ('Time (ms)', usage.latency_ms)] %}
+        <div><dt>{{ name }}</dt><dd>{{ value if value is not none else 'Unknown' }}</dd></div>
+        {% endfor %}
+      </dl>
+      <small>Free tier · estimate at list price
+        {% if usage.estimated_cost is not none %}{{ usage.currency }} {{ '{:f}'.format(usage.estimated_cost) }}
+        {% else %}unknown{% endif %}
+      </small>
+    </div>
+  {% endif %}
+  {% if (not result.claims or result.earlier) and result.can_generate %}
+  <form class="stack tight" method="post" action="/analysis/{{ job.key }}/explanation"
+        hx-post="/analysis/{{ job.key }}/explanation" hx-target="#explanation" hx-swap="outerHTML"
+        hx-disabled-elt="find button">
+    <small>On a cache miss, Gemini receives public issue text and selected excerpts. Google may use free-tier prompts to improve its products.</small>
+    <button class="primary">{{ 'Update explanation' if result.earlier else 'Retry explanation' if result.notice else 'Explain issue' }}</button>
+    <small class="pending" role="status">Requesting explanation…</small>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>

@@ -19,6 +19,36 @@ class Reservation:
     explanation: object | None
 
 
+def lookup(
+    conn: psycopg.Connection, snapshot_id: int, number: int, digest: str, model: str,
+    versions: list[str],
+) -> tuple[int, str, object] | None:
+    """Read the preferred completed version without reserving a slot or generating text."""
+    with conn.transaction():
+        return conn.execute("""
+            SELECT b.id, b.prompt_version, b.explanation FROM briefs b
+            JOIN issues i ON i.github_id = b.issue_id
+            WHERE b.snapshot_id = %s AND i.number = %s AND i.state = 'open'
+              AND b.content_hash = %s AND b.model = %s AND b.completed_at IS NOT NULL
+              AND b.prompt_version = ANY(%s::text[])
+            ORDER BY array_position(%s::text[], b.prompt_version) LIMIT 1
+        """, (snapshot_id, number, digest, model, versions, versions)).fetchone()
+
+
+def in_progress(conn: psycopg.Connection, snapshot_id: int, number: int) -> bool:
+    """Surface positive evidence of activity. Missing links cannot establish availability."""
+    with conn.transaction():
+        row = conn.execute("""
+            SELECT cardinality(i.assignees) > 0 OR EXISTS (
+                SELECT 1 FROM issue_pr_links l JOIN pull_requests p ON p.github_id = l.pull_request_id
+                WHERE l.issue_id = i.github_id AND p.state = 'open'
+            )
+            FROM repository_snapshots s JOIN issues i ON i.repository_id = s.repository_id
+            WHERE s.id = %s AND i.number = %s AND i.state = 'open'
+        """, (snapshot_id, number)).fetchone()
+        return bool(row and row[0])
+
+
 def reserve(
     conn: psycopg.Connection, snapshot_id: int, issue: Issue, digest: str,
     model: str, prompt_version: str,
