@@ -9,6 +9,7 @@ from backend.ingest.github import GitHubError, RateLimited
 from backend.ingest.history import sync_history
 from backend.ingest.history_source import HistoryClient
 from backend.ingest.sync import sync_issues
+from database.queries import history, indexing
 
 
 NAME = "demo/project"
@@ -121,3 +122,26 @@ def test_changed_revision_invalidates_cache_and_removes_old_link(
     result = sync_history(db, NAME)
     assert result.saved == 1 and not result.fixes
     assert db.execute("SELECT count(*) FROM issue_pr_links").fetchone() == (0,)
+
+
+def test_candidates_include_unlinked_closures_and_only_verified_pulls(
+    db: psycopg.Connection, api: Mock,
+) -> None:
+    batch = [ISSUE, dict(ISSUE, id=102, number=8, title="Discussion")]
+    api.side_effect = [
+        (REPO, ""), (batch, ""), ([EVENT], ""), ([PULL, dict(PULL, id=202, number=10)], ""),
+        ([dict(EVENT, commit_id=None)], ""),
+    ]
+    sync_history(db, NAME)
+    sid = indexing.begin_snapshot(db, 42, NAME, SHA)
+    other = indexing.begin_snapshot(db, 43, "demo/other", SHA)
+    db.execute("INSERT INTO issue_pr_links (issue_id, pull_request_id) VALUES (102, 201)")
+    assert history.candidates(db, other, 50) == []
+    linked, discussion = history.candidates(db, sid, 50)
+    assert linked.pulls == ((9, "Fix sample"), (10, "Fix sample"))
+    assert discussion.number == 8 and not discussion.pulls
+    assert history.candidates(db, sid, 7) == [discussion]
+    db.execute("UPDATE pull_requests SET merge_commit_sha = %s", ("b" * 40,))
+    assert not history.candidates(db, sid, 50)[0].pulls
+    db.execute("UPDATE issues SET history_checked_at = NULL WHERE number = 7")
+    assert history.candidates(db, sid, 50) == [discussion]

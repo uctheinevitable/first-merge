@@ -1,4 +1,4 @@
-"""Persist one checked closure and its verified fixes in a short transaction."""
+"""Store checked closures and share the same fix criteria across import and retrieval."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -88,16 +88,58 @@ def save(
     return True
 
 
+# Only fixed SQL fragments are combined. All repository and issue values stay
+# bound parameters. An ordinary PR mention must never become a verified fix.
+_VERIFIED = """
+    WITH verified AS (
+        SELECT i.github_id AS issue_id, i.repository_id, i.number AS issue_number,
+               i.closed_at, p.number AS pr_number, p.title AS pr_title
+        FROM issues i JOIN issue_pr_links l ON l.issue_id = i.github_id
+        JOIN pull_requests p ON p.github_id = l.pull_request_id
+        WHERE i.state = 'closed' AND i.history_checked_at IS NOT NULL AND l.closes_issue
+          AND p.repository_id = i.repository_id AND p.merged_at IS NOT NULL
+          AND p.state = 'closed' AND p.merge_commit_sha = i.closing_commit_sha
+    )
+"""
+
+
 def fixes(conn: psycopg.Connection, repo_id: int, ids: list[int]) -> list[tuple[int, int, str]]:
     """Restrict the preview to current, same-repository closures in this batch."""
     with conn.transaction():
-        return conn.execute("""
-            SELECT i.number, p.number, p.title
-            FROM issues i JOIN issue_pr_links l ON l.issue_id = i.github_id
-            JOIN pull_requests p ON p.github_id = l.pull_request_id
-            WHERE i.repository_id = %s AND i.github_id = ANY(%s::bigint[])
-              AND i.state = 'closed' AND i.history_checked_at IS NOT NULL AND l.closes_issue
-              AND p.repository_id = i.repository_id AND p.merged_at IS NOT NULL
-              AND p.state = 'closed' AND p.merge_commit_sha = i.closing_commit_sha
-            ORDER BY i.closed_at DESC, i.number, p.number
+        return conn.execute(_VERIFIED + """
+            SELECT issue_number, pr_number, pr_title FROM verified
+            WHERE repository_id = %s AND issue_id = ANY(%s::bigint[])
+            ORDER BY closed_at DESC, issue_number, pr_number
         """, (repo_id, ids)).fetchall()
+
+
+@dataclass(frozen=True)
+class HistoricalIssue:
+    """One search document per issue, regardless of its number of verified PRs."""
+
+    number: int
+    title: str
+    body: str
+    pulls: tuple[tuple[int, str], ...]
+
+
+def candidates(conn: psycopg.Connection, snapshot_id: int, number: int) -> list[HistoricalIssue]:
+    """Read checked history for this snapshot's repository, including unlinked closures."""
+    with conn.transaction():
+        rows = conn.execute(_VERIFIED + """
+            SELECT i.number, i.title, coalesce(i.body, ''), v.pr_number, v.pr_title
+            FROM repository_snapshots s JOIN issues i ON i.repository_id = s.repository_id
+            LEFT JOIN verified v ON v.issue_id = i.github_id
+            WHERE s.id = %s AND i.number <> %s AND i.state = 'closed'
+              AND i.closed_at IS NOT NULL AND i.history_checked_at IS NOT NULL
+            ORDER BY i.number, v.pr_number
+        """, (snapshot_id, number)).fetchall()
+    grouped: dict[int, list[tuple[int, str]]] = {}
+    documents: dict[int, tuple[str, str]] = {}
+    for issue, title, body, pull, pull_title in rows:
+        documents[issue] = (title, body)
+        links = grouped.setdefault(issue, [])
+        if pull is not None:
+            links.append((pull, pull_title))
+    return [HistoricalIssue(key, title, body, tuple(grouped[key]))
+            for key, (title, body) in documents.items()]
