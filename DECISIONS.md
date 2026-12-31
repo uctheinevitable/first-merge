@@ -409,3 +409,16 @@ Freeze the original pre-BGE order and recover the cited windows from local
 pre-fix ZIPs. This keeps candidate coverage fixed across checkpoints and
 avoids loading Jina weights during training. It measures reranking quality
 on that shortlist only. Use a separate timed run for end-to-end latency.
+
+## Step 9.6 — Recover at update boundaries and select by file MRR
+
+Shuffle with seed plus epoch. Use ordered CPU threads to share the mapped
+cache on Windows. Warm up linearly for 78 updates and decay linearly toward
+zero over the planned 780 updates. Save recovery state every 50 updates,
+at explicit limits and around validation. An interruption can require
+replaying work since the last save. Store the best model separately.
+
+Evaluate all scored validation issues after each epoch. Keep the earliest
+highest file MRR and stop after one epoch without improvement. This saves
+GPU time but can miss a later rebound. The isolated four-update smoke run
+uses the same warmup schedule and validates once to exercise recovery.
